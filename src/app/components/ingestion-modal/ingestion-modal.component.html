@@ -1,0 +1,248 @@
+<div
+  class="ingestion-backdrop animate-apple-backdrop"
+  (click)="analyzer.report() ? analyzer.closeIngestionModal() : null"
+>
+  <div
+    class="ingestion-modal-window shadow-modal animate-apple-modal"
+    (click)="$event.stopPropagation()"
+  >
+    
+    <!-- Modal Header -->
+    <div class="ingestion-header">
+      <div class="ingestion-title-group">
+        <div class="ingestion-icon-badge shadow-xs">
+          <mat-icon class="ingestion-icon">terminal</mat-icon>
+        </div>
+        <div>
+          <h2 class="ingestion-heading">
+            {{ i18n.t('loadModalTitle') }}
+          </h2>
+          <p class="ingestion-subheading">
+            {{ i18n.t('loadModalSubtitle') }}
+          </p>
+        </div>
+      </div>
+
+      <!-- Close button (shown when logs already loaded) -->
+      @if (analyzer.report()) {
+        <button
+          mat-icon-button
+          type="button"
+          (click)="analyzer.closeIngestionModal()"
+          class="ingestion-close-btn btn-tactile"
+          matTooltip="Close Modal"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      }
+    </div>
+
+    <!-- Segmented Tab Selector -->
+    <div class="ingestion-tab-selector">
+      <button
+        type="button"
+        (click)="activeTab.set('upload')"
+        [class.active]="activeTab() === 'upload'"
+        class="tab-btn"
+      >
+        <mat-icon class="tab-btn-icon">upload_file</mat-icon>
+        <span>{{ i18n.t('uploadFiles') }}</span>
+      </button>
+
+      <button
+        type="button"
+        (click)="activeTab.set('paste')"
+        [class.active]="activeTab() === 'paste'"
+        class="tab-btn"
+      >
+        <mat-icon class="tab-btn-icon">content_paste</mat-icon>
+        <span>{{ i18n.t('quickPaste') }}</span>
+      </button>
+    </div>
+
+    <!-- Modal Body -->
+    <div class="ingestion-body custom-scrollbar">
+
+      <!-- Progress Indicator -->
+      @if (analyzer.status() === 'parsing') {
+        <div class="progress-box shadow-xs">
+          <div class="progress-info-row">
+            <span class="progress-msg">
+              {{ analyzer.progressMessage() || 'Processing logs in Web Worker...' }}
+            </span>
+            <span class="progress-val tabular-nums">{{ analyzer.progress() }}%</span>
+          </div>
+          <mat-progress-bar mode="determinate" [value]="analyzer.progress()" class="ingestion-progress-bar"></mat-progress-bar>
+        </div>
+      }
+
+      <!-- Error Banner -->
+      @if (analyzer.status() === 'error' && analyzer.error()) {
+        <div class="ingestion-error-banner badge-severity-error">
+          {{ analyzer.error() }}
+        </div>
+      }
+
+      <!-- TAB 1: File Upload (Dropzone) -->
+      @if (activeTab() === 'upload') {
+        <div class="upload-tab-pane">
+          <div
+            (click)="fileInput.click()"
+            (dragover)="onDragOver($event)"
+            (dragleave)="onDragLeave($event)"
+            (drop)="onDrop($event)"
+            [class.dragging]="isDragging()"
+            class="dropzone-area shadow-surface group"
+          >
+            <input
+              #fileInput
+              type="file"
+              multiple
+              accept="*"
+              (change)="onFilesSelected($event)"
+              class="hidden-file-input"
+            />
+
+            <div class="dropzone-circle shadow-xs">
+              <mat-icon class="upload-large-icon">cloud_upload</mat-icon>
+            </div>
+
+            <h3 class="dropzone-heading">
+              {{ i18n.t('dropzoneTitle') }}
+            </h3>
+            <p class="dropzone-sub">
+              {{ i18n.t('dropzoneSubtitle') }}
+            </p>
+
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              (click)="$event.stopPropagation(); fileInput.click()"
+              class="browse-btn shadow-xs"
+            >
+              {{ i18n.t('browseFiles') }}
+            </button>
+          </div>
+
+          <!-- Staged Log Files List (if multiple) -->
+          @if (analyzer.uploadedFiles().length > 0) {
+            <div class="staged-files-card shadow-surface">
+              <div class="staged-header">
+                <span class="staged-title">
+                  Staged Files ({{ analyzer.uploadedFiles().length }})
+                </span>
+                <button
+                  type="button"
+                  (click)="analyzer.clearUploadedFiles()"
+                  class="staged-clear-btn"
+                >
+                  Clear All
+                </button>
+              </div>
+
+              <div class="staged-list custom-scrollbar">
+                @for (f of analyzer.uploadedFiles(); track f.id) {
+                  <div class="staged-item-row">
+                    <div class="staged-item-left">
+                      <span class="staged-filename">{{ f.name }}</span>
+                      <span class="staged-filesize">({{ f.sizeFormatted }} · {{ f.lineCount }} lines)</span>
+                    </div>
+                    <button
+                      type="button"
+                      (click)="analyzer.removeUploadedFile(f.id)"
+                      class="staged-remove-btn"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                }
+              </div>
+
+              <div class="staged-footer">
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="button"
+                  (click)="analyzer.analyzeLoadedFiles()"
+                  [disabled]="analyzer.status() === 'parsing'"
+                  class="analyze-all-btn shadow-xs"
+                >
+                  Analyze All ({{ analyzer.uploadedFiles().length }})
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      <!-- TAB 2: Quick Monospace Paste -->
+      @if (activeTab() === 'paste') {
+        <div class="paste-tab-pane">
+          <textarea
+            [(ngModel)]="pasteText"
+            rows="10"
+            placeholder="Paste raw log output here (JSON lines, Spring Boot logs, syslog, Nginx access logs, or stack traces)..."
+            class="paste-textarea shadow-input focus-halo custom-scrollbar"
+          ></textarea>
+
+          <div class="paste-footer-row">
+            <span class="lines-count-text tabular-nums">
+              {{ lineCount }} lines entered
+            </span>
+            <div class="paste-actions-right">
+              @if (pasteText()) {
+                <button
+                  mat-button
+                  type="button"
+                  (click)="clearPaste()"
+                  class="clear-paste-btn"
+                >
+                  Clear
+                </button>
+              }
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                (click)="analyzePasted()"
+                [disabled]="!pasteText().trim() || analyzer.status() === 'parsing'"
+                class="analyze-btn shadow-xs"
+              >
+                {{ i18n.t('analyzeLogs') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+    </div>
+
+    <!-- Secondary Links for Sample Datasets -->
+    <div class="ingestion-footer">
+      <span class="sample-label">
+        Sample Datasets:
+      </span>
+      <div class="sample-links-group">
+        <button
+          type="button"
+          (click)="loadMultiDemo()"
+          [disabled]="analyzer.status() === 'parsing'"
+          class="demo-text-link"
+        >
+          Multi-Service Flow (4 files)
+        </button>
+        <span class="demo-dot">·</span>
+        <button
+          type="button"
+          (click)="loadSingleDemo()"
+          [disabled]="analyzer.status() === 'parsing'"
+          class="demo-text-link"
+        >
+          Single Service N+1 Sample (25 calls)
+        </button>
+      </div>
+    </div>
+
+  </div>
+</div>

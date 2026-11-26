@@ -1,0 +1,1267 @@
+<div class="trace-explorer-root">
+
+  <!-- ============================================== -->
+  <!-- LEFT PANE: 300px COLLAPSIBLE PUSH SIDEBAR      -->
+  <!-- ============================================== -->
+  <aside
+    [style.width]="analyzer.isSidebarOpen() ? (sidebarWidth() + 'px') : '0px'"
+    [class.collapsed]="!analyzer.isSidebarOpen()"
+    [class.is-resizing]="isResizingSidebar()"
+    class="trace-sidebar-pane sidebar-push-transition"
+  >
+    <div class="sidebar-inner-shell">
+
+      <!-- Clean Sidebar Header -->
+      <div class="sidebar-header-controls">
+        <div class="search-input-row">
+          <div class="search-field-container">
+            <mat-icon class="search-prefix-icon">search</mat-icon>
+            <input
+              #searchInput
+              type="text"
+              [ngModel]="analyzer.filterQuery()"
+              (ngModelChange)="analyzer.filterQuery.set($event)"
+              placeholder="Search traces, services, errors..."
+              class="sidebar-search-input focus-halo"
+            />
+            @if (analyzer.filterQuery()) {
+              <button
+                type="button"
+                (click)="analyzer.filterQuery.set('')"
+                class="clear-search-btn"
+                aria-label="Clear search"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            } @else {
+              <kbd class="search-keycap">/</kbd>
+            }
+          </div>
+
+          <button
+            mat-icon-button
+            type="button"
+            (click)="analyzer.toggleSidebar()"
+            class="sidebar-collapse-btn btn-tactile"
+            matTooltip="Collapse Sidebar (⌘B / [)"
+          >
+            <mat-icon>chevron_left</mat-icon>
+          </button>
+        </div>
+
+        <!-- Structured Filter & Sort Row -->
+        <div class="sidebar-filter-row">
+          <div class="sidebar-pills">
+            <button
+              type="button"
+              (click)="analyzer.n1OnlyFilter.set(false)"
+              [class.active]="!analyzer.n1OnlyFilter()"
+              class="sidebar-pill-btn btn-tactile"
+            >
+              All <span class="pill-count tabular-nums">{{ analyzer.hasActiveContextFilters() ? analyzer.filteredTraces().length : (analyzer.report()?.traces?.length || 0) }}</span>
+            </button>
+            <button
+              type="button"
+              (click)="analyzer.n1OnlyFilter.set(true)"
+              [class.active]="analyzer.n1OnlyFilter()"
+              class="sidebar-pill-btn btn-tactile"
+            >
+              N+1 Only
+            </button>
+          </div>
+
+          <select
+            [ngModel]="analyzer.sortOption()"
+            (ngModelChange)="analyzer.sortOption.set($event)"
+            class="sidebar-sort-select"
+            aria-label="Sort traces"
+          >
+            <option value="slowest">Slowest</option>
+            <option value="n1">Anomalies</option>
+            <option value="logs">Most Logs</option>
+          </select>
+        </div>
+
+        @if (analyzer.report() && analyzer.report()!.loadedFiles.length > 1) {
+          <select
+            [ngModel]="analyzer.selectedFileFilter()"
+            (ngModelChange)="analyzer.selectedFileFilter.set($event)"
+            class="sidebar-sort-select sidebar-file-select"
+            matTooltip="Filter traces by source file"
+            aria-label="Filter traces by file"
+          >
+            <option value="all">All Files ({{ analyzer.report()!.loadedFiles.length }})</option>
+            @for (f of analyzer.report()!.loadedFiles; track f) {
+              <option [value]="f">{{ f }}</option>
+            }
+          </select>
+        }
+
+        <!-- Active Domain Context Scope Banner -->
+        @if (analyzer.hasActiveContextFilters()) {
+          <div class="sidebar-supplier-banner animate-tab-enter">
+            <div class="sup-banner-info">
+              <mat-icon class="sup-banner-icon">{{ analyzer.activeContextFilterList()[0]?.icon || 'filter_alt' }}</mat-icon>
+              <div class="sup-banner-copy">
+                <span class="sup-banner-title">
+                  @for (cf of analyzer.activeContextFilterList(); track cf.key; let last = $last) {
+                    {{ cf.label }}: <strong class="font-mono">{{ cf.value }}</strong>@if (!last) { · }
+                  }
+                </span>
+                <span class="sup-banner-sub font-mono tabular-nums">
+                  {{ analyzer.filteredTraces().length }} {{ analyzer.filteredTraces().length === 1 ? 'thread' : 'threads' }}
+                  @if (analyzer.activeSupplierFilter()?.linkedSupplierId) {
+                    · Supplier {{ analyzer.activeSupplierFilter()?.linkedSupplierId }}
+                  } @else if (analyzer.activeSupplierFilter()?.linkedBeId) {
+                    · Entity {{ analyzer.activeSupplierFilter()?.linkedBeId }}
+                  }
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              (click)="analyzer.clearAllContextFilters()"
+              class="sup-banner-clear-btn btn-tactile"
+              matTooltip="Clear context filter and show all threads"
+              aria-label="Clear context filter"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+        }
+      </div>
+
+      <!-- Virtual Scroll Trace List (exact itemSize="68") -->
+      <cdk-virtual-scroll-viewport
+        #traceScrollViewport
+        itemSize="68"
+        class="trace-virtual-viewport"
+      >
+        <div
+          *cdkVirtualFor="let trace of analyzer.filteredTraces(); trackBy: trackByTraceId"
+          (click)="analyzer.selectTrace(trace.traceId)"
+          [class.selected-row]="analyzer.selectedTraceId() === trace.traceId"
+          class="sidebar-trace-item"
+        >
+          <!-- 3px Left Status / Selection Bar -->
+          <div
+            class="sidebar-item-accent"
+            [class.accent-error]="trace.entries.some((e) => e.level === 'ERROR' || e.level === 'FATAL')"
+            [class.accent-warn]="trace.hasN1 || trace.warningCount > 0"
+            [class.accent-selected]="analyzer.selectedTraceId() === trace.traceId"
+          ></div>
+
+          <div class="sidebar-item-body">
+            <!-- Line 1: Trace ID, Timestamp, Duration & Quiet AI Button -->
+            <div class="sidebar-row-header">
+              <span class="sidebar-trace-id font-mono" [title]="trace.traceId">
+                {{ trace.traceId }}
+              </span>
+
+              <div class="sidebar-row-header-right">
+                <span
+                  class="sidebar-trace-time tabular-nums font-mono"
+                  [class.text-semantic-error]="trace.durationMs > 100"
+                  [class.text-semantic-warn]="trace.durationMs > 20 && trace.durationMs <= 100"
+                >
+                  {{ trace.durationMs.toLocaleString() }}ms
+                </span>
+
+                <button
+                  type="button"
+                  (click)="openTraceDiagnosis(trace, $event)"
+                  class="sidebar-thread-ai-btn btn-tactile"
+                  [matTooltip]="'AI Root Cause Diagnosis for ' + trace.traceId"
+                  aria-label="Diagnose trace with AI"
+                >
+                  <mat-icon class="sidebar-ai-icon">auto_awesome</mat-icon>
+                </button>
+              </div>
+            </div>
+
+            <!-- Line 2: Microservices Path & Quiet Metadata -->
+            <div class="sidebar-row-sub">
+              <span class="sidebar-service-flow" [title]="trace.serviceHops.join(' → ')">
+                @if (trace.serviceHops.length <= 1) {
+                  {{ trace.serviceHops[0] || 'service' }}
+                } @else {
+                  {{ trace.serviceHops.join(' → ') }}
+                }
+              </span>
+
+              <div class="sidebar-meta-tags">
+                @if (getErrorCount(trace) > 0) {
+                  <span class="sidebar-badge-err font-mono">{{ getErrorCount(trace) }} err</span>
+                }
+                @if (trace.hasN1) {
+                  <span class="sidebar-badge-warn font-mono">N+1</span>
+                } @else if (getWarningCount(trace) > 0 && getErrorCount(trace) === 0) {
+                  <span class="sidebar-badge-warn font-mono">{{ getWarningCount(trace) }} warn</span>
+                }
+                <span class="sidebar-events-num tabular-nums font-mono">
+                  {{ trace.logCount }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </cdk-virtual-scroll-viewport>
+
+    </div>
+
+    <!-- Draggable Resize Handle -->
+    @if (analyzer.isSidebarOpen()) {
+      <div
+        class="sidebar-resize-handle"
+        (mousedown)="onResizeStart($event)"
+        (dblclick)="toggleExpandedSidebar()"
+        [class.active]="isResizingSidebar()"
+        matTooltip="Drag to resize · Double-click to toggle width"
+      >
+        <div class="resize-handle-line"></div>
+      </div>
+    }
+  </aside>
+
+  <!-- ======================================================== -->
+  <!-- RIGHT PANE: TRACE TIMELINE & NON-SHIFTING INSPECTOR      -->
+  <!-- ======================================================== -->
+  <mat-drawer-container class="explorer-drawer-container" autosize [hasBackdrop]="false">
+
+    <mat-drawer-content class="explorer-drawer-content">
+      <div class="workspace-stack">
+
+        <!-- N+1 Bottleneck Alerts (if detected) -->
+        <app-n1-alerts></app-n1-alerts>
+
+        @if (analyzer.selectedTrace(); as trace) {
+
+          <!-- PINNED INCIDENT VERDICT CARD -->
+          @if (diagnosticSummary(); as diag) {
+            <section
+              class="incident-verdict-card animate-waterfall-reveal"
+              [class.verdict-status-failed]="diag.verdict === 'CRITICAL_ERROR'"
+              [class.verdict-status-warn]="diag.verdict === 'N1_BOTTLENECK' || diag.verdict === 'LATENCY_BOTTLENECK'"
+              [class.verdict-status-success]="diag.verdict === 'HEALTHY'"
+            >
+              <div class="verdict-card-header">
+                <div class="verdict-identity-block">
+                  @if (!analyzer.isSidebarOpen()) {
+                    <button
+                      type="button"
+                      (click)="analyzer.toggleSidebar()"
+                      class="expand-sidebar-pill btn-tactile"
+                      matTooltip="Show Trace Sidebar (⌘B / [)"
+                    >
+                      <mat-icon class="expand-icon">view_sidebar</mat-icon>
+                      <span>Traces</span>
+                    </button>
+                  }
+
+                  <span class="overline trace-badge-tag">Trace</span>
+                  <code class="trace-id-display select-all" [title]="trace.traceId">{{ trace.traceId }}</code>
+                  <button
+                    type="button"
+                    (click)="copyTraceId(trace.traceId, $event)"
+                    class="copy-trace-btn btn-tactile"
+                    [matTooltip]="copiedTraceId() === trace.traceId ? 'Copied' : 'Copy Trace ID'"
+                  >
+                    @if (copiedTraceId() === trace.traceId) {
+                      <mat-icon class="copy-success-icon">check</mat-icon>
+                    } @else {
+                      <mat-icon class="copy-icon">content_copy</mat-icon>
+                    }
+                  </button>
+
+                  @if (diag.verdict === 'CRITICAL_ERROR') {
+                    <span class="verdict-badge verdict-badge-failed">
+                      <span class="status-dot"></span>
+                      <span>Failed in {{ diag.failingService || 'Service' }}</span>
+                    </span>
+                  } @else if (diag.verdict === 'N1_BOTTLENECK') {
+                    <span class="verdict-badge verdict-badge-warn">
+                      <span class="status-dot"></span>
+                      <span>N+1 Bottleneck · {{ diag.failingService || 'Service' }}</span>
+                    </span>
+                  } @else if (diag.verdict === 'LATENCY_BOTTLENECK') {
+                    <span class="verdict-badge verdict-badge-warn">
+                      <span class="status-dot"></span>
+                      <span>Latency Bottleneck</span>
+                    </span>
+                  } @else {
+                    <span class="verdict-badge verdict-badge-success">
+                      <span class="status-dot"></span>
+                      <span>Healthy (200 OK)</span>
+                    </span>
+                  }
+
+                  <span class="verdict-duration-badge tabular-nums font-mono">
+                    {{ trace.durationMs.toLocaleString() }} ms · {{ diag.httpCalls.length }} HTTP calls
+                  </span>
+                </div>
+
+                <div class="verdict-actions-block">
+                  @if (diag.totalErrors > 0) {
+                    <button
+                      type="button"
+                      (click)="jumpToRootCause()"
+                      class="jump-root-cause-btn btn-tactile"
+                      matTooltip="Jump to root cause log entry"
+                    >
+                      <mat-icon class="jump-icon">my_location</mat-icon>
+                      <span>Jump to Root Cause</span>
+                      @if (diag.cascadingErrorsCount > 0) {
+                        <span class="cascading-count-tag font-mono">+{{ diag.cascadingErrorsCount }}</span>
+                      }
+                    </button>
+                  }
+
+                  <button
+                    type="button"
+                    (click)="openTraceDiagnosis(trace)"
+                    class="diagnose-thread-btn btn-tactile"
+                    matTooltip="Diagnose trace with AI (shortcut: D)"
+                  >
+                    <mat-icon class="diagnose-star-icon">auto_awesome</mat-icon>
+                    <span>Diagnose Thread</span>
+                    <kbd class="shortcut-keycap">D</kbd>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Root Exception / Verdict Summary -->
+              <div class="verdict-message-row">
+                <span class="overline verdict-root-label">Root Cause</span>
+                <span class="verdict-root-text font-mono">
+                  {{ diag.rootCauseMessage || diag.verdictDescription }}
+                </span>
+                @if (diag.failingFile) {
+                  <span class="verdict-failing-loc font-mono">
+                    {{ diag.failingFile }}:L{{ diag.failingLine }}
+                  </span>
+                }
+              </div>
+
+              <!-- Interactive Domain Context Dropdowns -->
+              @if (contextDropdownGroups().length > 0) {
+                <div class="business-context-strip">
+                  <span class="overline context-label">Context</span>
+                  <div class="ctx-dropdowns-wrap">
+                    @for (group of contextDropdownGroups(); track group.key) {
+                      <mat-form-field
+                        appearance="outline"
+                        subscriptSizing="dynamic"
+                        class="ctx-select-field"
+                        [class.is-filtered]="group.selectedValue !== ''"
+                      >
+                        <mat-select
+                          [value]="group.selectedValue"
+                          (selectionChange)="onContextDropdownChange(group.key, $event.value)"
+                          panelClass="ctx-select-panel"
+                          [attr.aria-label]="group.label"
+                        >
+                          <mat-select-trigger>
+                            <div class="ctx-trigger-row">
+                              <mat-icon class="ctx-trigger-icon">{{ group.icon }}</mat-icon>
+                              <span class="ctx-trigger-label">{{ group.shortLabel }}:</span>
+                              @if (group.selectedValue) {
+                                <strong class="ctx-trigger-val font-mono">{{ group.selectedValue }}</strong>
+                                <span class="ctx-trigger-badge font-mono tabular-nums">
+                                  {{ analyzer.getTraceIdsForContext(group.key, group.selectedValue).size }}
+                                </span>
+                              } @else if (group.currentTraceValues.length > 0) {
+                                <strong class="ctx-trigger-val font-mono">{{ group.currentTraceValues[0] }}</strong>
+                                @if (group.currentTraceValues.length > 1) {
+                                  <span class="ctx-trigger-badge font-mono tabular-nums">+{{ group.currentTraceValues.length - 1 }}</span>
+                                }
+                              } @else {
+                                <span class="ctx-trigger-muted">All ({{ group.options.length }})</span>
+                              }
+                            </div>
+                          </mat-select-trigger>
+
+                          <mat-option value="">
+                            <span class="ctx-option-row">
+                              <span class="ctx-option-left">All {{ group.label }}s (No filter)</span>
+                            </span>
+                          </mat-option>
+
+                          @for (opt of group.options; track opt.value) {
+                            <mat-option [value]="opt.value">
+                              <div class="ctx-option-row">
+                                <span class="ctx-option-left">
+                                  @if (opt.inCurrentTrace) {
+                                    <span class="ctx-option-dot" title="Present in active trace"></span>
+                                  }
+                                  <span class="ctx-option-val font-mono">{{ opt.value }}</span>
+                                </span>
+                                <span class="ctx-option-right">
+                                  <span class="ctx-option-count font-mono tabular-nums">
+                                    {{ opt.traceCount }} {{ opt.traceCount === 1 ? 'trace' : 'traces' }}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    class="ctx-option-copy-btn"
+                                    (click)="copyContextValue(group.key, opt.value, $event)"
+                                    [attr.aria-label]="'Copy ' + opt.value"
+                                    title="Copy value"
+                                  >
+                                    <mat-icon>{{ copiedBusinessKey() === (group.key + ':' + opt.value) ? 'check' : 'content_copy' }}</mat-icon>
+                                  </button>
+                                </span>
+                              </div>
+                            </mat-option>
+                          }
+                        </mat-select>
+                      </mat-form-field>
+                    }
+                  </div>
+
+                  @if (analyzer.hasActiveContextFilters()) {
+                    <div class="ctx-filter-actions">
+                      <button
+                        type="button"
+                        (click)="analyzer.toggleContextLineScope()"
+                        [class.is-active]="analyzer.contextFilterLineScope() === 'matching_lines'"
+                        class="ctx-scope-btn btn-tactile"
+                        [matTooltip]="analyzer.contextFilterLineScope() === 'matching_lines' ? 'Showing matching log lines & errors — click to view full trace' : 'Showing full trace — click to view matching lines only'"
+                      >
+                        <mat-icon>{{ analyzer.contextFilterLineScope() === 'matching_lines' ? 'filter_list' : 'subject' }}</mat-icon>
+                        <span>{{ analyzer.contextFilterLineScope() === 'matching_lines' ? 'Matching Lines' : 'Full Trace' }}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        (click)="analyzer.clearAllContextFilters()"
+                        class="ctx-clear-btn btn-tactile"
+                        matTooltip="Clear all Context dropdown filters"
+                      >
+                        <mat-icon>filter_alt_off</mat-icon>
+                        <span>Clear</span>
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
+            </section>
+          }
+
+          <!-- INTER-SERVICE HTTP CALL FLOW STRIP -->
+          @if (diagnosticSummary(); as diag) {
+            @if (diag.httpCalls.length > 0) {
+              <section class="hop-strip-card">
+                <div class="hop-strip-header">
+                  <div class="hop-header-left">
+                    <mat-icon class="hop-icon">sync_alt</mat-icon>
+                    <span class="hop-heading">Service Call Flow</span>
+                    <span class="hop-subtitle">Select any hop to focus its log entries</span>
+                  </div>
+                  @if (activeHopFilter() !== null) {
+                    <button
+                      type="button"
+                      (click)="clearHopFilter()"
+                      class="hop-reset-filter-btn btn-tactile"
+                    >
+                      Clear Hop Filter
+                    </button>
+                  }
+                </div>
+
+                <div class="hop-flow-track">
+                  @for (call of diag.httpCalls; track call.step) {
+                    <button
+                      type="button"
+                      (click)="filterByHop(call)"
+                      [class.active-hop-card]="activeHopFilter() === call.step"
+                      [class.hop-has-error]="call.isError"
+                      class="hop-card btn-tactile"
+                      [matTooltip]="'Hop #' + call.step + ': ' + call.url"
+                    >
+                      <div class="hop-card-top">
+                        <span class="hop-step-pill font-mono">#{{ call.step }}</span>
+                        <div class="hop-service-pair">
+                          <span class="hop-svc-name">{{ call.sourceService }}</span>
+                          <span class="hop-arrow">→</span>
+                          <span class="hop-svc-name">{{ call.targetService || 'Downstream' }}</span>
+                        </div>
+                      </div>
+
+                      <div class="hop-path-line font-mono" [title]="call.url">
+                        {{ call.path }}
+                      </div>
+
+                      <div class="hop-card-bottom">
+                        <span
+                          class="hop-status-badge font-mono"
+                          [class.status-err]="call.isError"
+                          [class.status-ok]="!call.isError && call.statusCode === 200"
+                        >
+                          {{ call.statusCode }} {{ call.statusText }}
+                        </span>
+
+                        @if (call.durationMs !== undefined) {
+                          <span class="hop-duration tabular-nums font-mono">{{ call.durationMs }}ms</span>
+                        }
+
+                        @if (call.isSlow) {
+                          <span class="hop-slow-pill font-mono">Slow</span>
+                        }
+                      </div>
+                    </button>
+                  }
+                </div>
+              </section>
+            }
+          }
+
+          <!-- 4 CLICKABLE METRIC CARDS -->
+          <div class="overview-metrics-grid">
+
+            <!-- CARD 1: TOTAL LATENCY -->
+            <button
+              type="button"
+              (click)="onCardFilterClick('latency')"
+              [class.active-card]="severityFilter() === 'latency_only'"
+              class="metric-card btn-tactile"
+              matTooltip="Filter slow steps (>20ms)"
+            >
+              <div class="metric-card-header">
+                <span class="overline metric-label">Total Latency</span>
+                @if (severityFilter() === 'latency_only') {
+                  <span class="card-active-pill">Active</span>
+                }
+              </div>
+              <div class="metric-value-row">
+                <span
+                  class="metric-value tabular-nums font-mono"
+                  [class.text-semantic-error]="trace.durationMs > 100"
+                  [class.text-semantic-warn]="trace.durationMs > 20 && trace.durationMs <= 100"
+                >
+                  {{ trace.durationMs.toLocaleString() }} ms
+                </span>
+                <span [class]="getDurationBadgeClass(trace.durationMs)" class="metric-mini-tag">
+                  {{ trace.durationMs > 100 ? 'Bottleneck' : (trace.durationMs > 20 ? 'Moderate' : 'Fast') }}
+                </span>
+              </div>
+            </button>
+
+            <!-- CARD 2: TOTAL ERRORS -->
+            <button
+              type="button"
+              (click)="onCardFilterClick('errors')"
+              [class.active-card-error]="severityFilter() === 'errors_only'"
+              class="metric-card btn-tactile"
+              matTooltip="Show only error events"
+            >
+              <div class="metric-card-header">
+                <span class="overline metric-label" [class.text-semantic-error]="getErrorCount(trace) > 0">Errors</span>
+                @if (severityFilter() === 'errors_only') {
+                  <span class="card-active-pill pill-error">Active</span>
+                }
+              </div>
+              <div class="metric-value-row">
+                <span class="metric-value tabular-nums font-mono" [class.text-semantic-error]="getErrorCount(trace) > 0">
+                  {{ getErrorCount(trace) }}
+                </span>
+                <span class="metric-subtext">
+                  {{ getErrorCount(trace) > 0 ? (getErrorCount(trace) === 1 ? 'exception' : 'exceptions') : 'Clean' }}
+                </span>
+              </div>
+            </button>
+
+            <!-- CARD 3: TOTAL WARNINGS -->
+            <button
+              type="button"
+              (click)="onCardFilterClick('warnings')"
+              [class.active-card-warn]="severityFilter() === 'warnings_only'"
+              class="metric-card btn-tactile"
+              matTooltip="Show warnings & N+1 loops"
+            >
+              <div class="metric-card-header">
+                <span class="overline metric-label" [class.text-semantic-warn]="getWarningCount(trace) > 0">Warnings</span>
+                @if (severityFilter() === 'warnings_only') {
+                  <span class="card-active-pill pill-warn">Active</span>
+                }
+              </div>
+              <div class="metric-value-row">
+                <span class="metric-value tabular-nums font-mono" [class.text-semantic-warn]="getWarningCount(trace) > 0">
+                  {{ getWarningCount(trace) }}
+                </span>
+                @if (trace.hasN1) {
+                  <span class="metric-mini-tag badge-severity-warn">N+1 Loop</span>
+                } @else {
+                  <span class="metric-subtext">warnings</span>
+                }
+              </div>
+            </button>
+
+            <!-- CARD 4: TOTAL INFOS -->
+            <button
+              type="button"
+              (click)="onCardFilterClick('infos')"
+              [class.active-card-info]="severityFilter() === 'infos_only'"
+              class="metric-card btn-tactile"
+              matTooltip="Show info & debug events"
+            >
+              <div class="metric-card-header">
+                <span class="overline metric-label">Info &amp; Debug</span>
+                @if (severityFilter() === 'infos_only') {
+                  <span class="card-active-pill pill-info">Active</span>
+                }
+              </div>
+              <div class="metric-value-row">
+                <span class="metric-value tabular-nums font-mono">
+                  {{ getInfoCount(trace) }}
+                </span>
+                <span class="metric-subtext">events</span>
+              </div>
+            </button>
+
+          </div>
+
+          <!-- TIMELINE MODE & VIEW SWITCHER CONTROLS -->
+          <div class="overview-controls-bar">
+            <div class="controls-bar-left">
+              <div class="segmented-control">
+                <button
+                  type="button"
+                  (click)="setTimelineMode('signal')"
+                  [class.active]="timelineMode() === 'signal'"
+                  class="segmented-btn btn-tactile"
+                  matTooltip="Focus on trace boundaries, HTTP/SQL calls, errors, warnings, and folded loops"
+                >
+                  <mat-icon class="segmented-icon">bolt</mat-icon>
+                  <span>Signal-Only</span>
+                </button>
+
+                <button
+                  type="button"
+                  (click)="setTimelineMode('all')"
+                  [class.active]="timelineMode() === 'all'"
+                  class="segmented-btn btn-tactile"
+                  matTooltip="Show every log entry in this trace"
+                >
+                  <mat-icon class="segmented-icon">format_list_bulleted</mat-icon>
+                  <span>All Logs ({{ trace.waterfallSteps.length }})</span>
+                </button>
+              </div>
+
+              @if (severityFilter() !== 'all' && severityFilter() !== 'anomalies_only') {
+                <span class="active-severity-filter-badge">
+                  <span>Filter: {{ getSeverityFilterLabel() }}</span>
+                  <button
+                    type="button"
+                    (click)="resetSeverityFilter()"
+                    class="clear-card-filter-btn"
+                    aria-label="Clear filter"
+                  >
+                    <mat-icon>close</mat-icon>
+                  </button>
+                </span>
+              }
+            </div>
+
+            <div class="segmented-control">
+              <button
+                type="button"
+                (click)="activeTab.set('waterfall')"
+                [class.active]="activeTab() === 'waterfall'"
+                class="segmented-btn btn-tactile"
+              >
+                Waterfall
+              </button>
+              <button
+                type="button"
+                (click)="activeTab.set('raw')"
+                [class.active]="activeTab() === 'raw'"
+                class="segmented-btn btn-tactile"
+              >
+                Raw Logs
+              </button>
+              <button
+                type="button"
+                (click)="activeTab.set('radar')"
+                [class.active]="activeTab() === 'radar'"
+                class="segmented-btn btn-tactile"
+              >
+                <span>N+1 Radar</span>
+                @if (trace.hasN1) {
+                  <span class="radar-warn-dot"></span>
+                }
+              </button>
+            </div>
+          </div>
+
+          <!-- TAB 1: WATERFALL TIMELINE TABLE -->
+          @if (activeTab() === 'waterfall') {
+            <div class="material-table-wrapper animate-tab-enter">
+              @if (gridRowData().length === 0) {
+                <div class="material-table-empty">
+                  <mat-icon class="empty-check-icon">check_circle_outline</mat-icon>
+                  <div class="empty-title">No log events match the active filter</div>
+                  @if (analyzer.hasActiveContextFilters()) {
+                    <div class="empty-subtext">
+                      No events match the selected Context filter combination.
+                    </div>
+                    <button
+                      type="button"
+                      (click)="analyzer.clearAllContextFilters()"
+                      class="empty-reset-btn btn-tactile"
+                    >
+                      Clear Context Filters
+                    </button>
+                  } @else {
+                    <div class="empty-subtext">
+                      Switch to All Logs to inspect all {{ trace.waterfallSteps.length }} entries in this trace.
+                    </div>
+                    <button
+                      type="button"
+                      (click)="setTimelineMode('all')"
+                      class="empty-reset-btn btn-tactile"
+                    >
+                      Show All {{ trace.waterfallSteps.length }} Logs
+                    </button>
+                  }
+                </div>
+              } @else {
+                <div class="material-table-scroll-container">
+                  <table mat-table [dataSource]="gridRowData()" class="mat-log-table">
+
+                    <!-- Line Number -->
+                    <ng-container matColumnDef="lineNumber">
+                      <th mat-header-cell *matHeaderCellDef class="col-line">Line</th>
+                      <td mat-cell *matCellDef="let row" class="col-line monospace-cell text-muted">
+                        {{ row.lineNumber ? 'L' + row.lineNumber : '—' }}
+                      </td>
+                    </ng-container>
+
+                    <!-- Level Badge (Clean dot-led badge, zero redundant symbols) -->
+                    <ng-container matColumnDef="level">
+                      <th mat-header-cell *matHeaderCellDef class="col-level">Level</th>
+                      <td mat-cell *matCellDef="let row" class="col-level">
+                        @if (row.isRootCause) {
+                          <span class="table-badge badge-root-cause">Root Cause</span>
+                        } @else if (row.isCascadingError) {
+                          <span class="table-badge badge-cascading">Cascading</span>
+                        } @else if (row.isRepetitiveBurst) {
+                          <span class="table-badge badge-burst">Burst</span>
+                        } @else if (row.isFoldedGroup) {
+                          <span class="table-badge badge-n1">N+1 Loop</span>
+                        } @else if (row.level === 'ERROR' || row.level === 'FATAL') {
+                          <span class="table-badge badge-error">{{ row.level }}</span>
+                        } @else if (row.level === 'WARN') {
+                          <span class="table-badge badge-warn">Warn</span>
+                        } @else if (row.level === 'INFO') {
+                          <span class="table-badge badge-info">Info</span>
+                        } @else {
+                          <span class="table-badge badge-debug">{{ row.level }}</span>
+                        }
+                      </td>
+                    </ng-container>
+
+                    <!-- Timestamp -->
+                    <ng-container matColumnDef="formattedTime">
+                      <th mat-header-cell *matHeaderCellDef class="col-time">Time</th>
+                      <td mat-cell *matCellDef="let row" class="col-time monospace-cell tabular-nums text-secondary">
+                        {{ row.formattedTime }}
+                      </td>
+                    </ng-container>
+
+                    <!-- Delta Ms -->
+                    <ng-container matColumnDef="deltaMs">
+                      <th mat-header-cell *matHeaderCellDef class="col-delta">+Δms</th>
+                      <td mat-cell *matCellDef="let row" class="col-delta monospace-cell tabular-nums">
+                        @if (row.isBlockingStep) {
+                          <span class="delta-blocking">+{{ row.deltaMs }}ms</span>
+                        } @else if (row.deltaMs > 20) {
+                          <span class="delta-warn">+{{ row.deltaMs }}ms</span>
+                        } @else {
+                          <span class="delta-normal">+{{ row.deltaMs || 0 }}ms</span>
+                        }
+                      </td>
+                    </ng-container>
+
+                    <!-- Timeline Bar -->
+                    <ng-container matColumnDef="relativePercent">
+                      <th mat-header-cell *matHeaderCellDef class="col-timeline">Timeline</th>
+                      <td mat-cell *matCellDef="let row" class="col-timeline">
+                        <div class="timeline-bar-track">
+                          <div
+                            class="timeline-bar-fill"
+                            [class.fill-blocking]="row.isBlockingStep"
+                            [class.fill-warn]="!row.isBlockingStep && row.deltaMs > 20"
+                            [class.fill-normal]="!row.isBlockingStep && row.deltaMs <= 20"
+                            [style.width.%]="row.relativePercent > 3 ? row.relativePercent : 3"
+                          ></div>
+                        </div>
+                      </td>
+                    </ng-container>
+
+                    <!-- Service & Source File -->
+                    <ng-container matColumnDef="service">
+                      <th mat-header-cell *matHeaderCellDef class="col-service">Service</th>
+                      <td mat-cell *matCellDef="let row" class="col-service">
+                        <div class="table-service-col">
+                          <span class="service-chip" [title]="row.service">{{ row.service || '—' }}</span>
+                          @if (row.sourceFile) {
+                            <span class="table-sourcefile-tag font-mono" [title]="row.sourceFile">{{ row.sourceFile }}</span>
+                          }
+                        </div>
+                      </td>
+                    </ng-container>
+
+                    <!-- Message / Query -->
+                    <ng-container matColumnDef="message">
+                      <th mat-header-cell *matHeaderCellDef class="col-message">Message / Operation</th>
+                      <td mat-cell *matCellDef="let row" class="col-message">
+                        @if (row.isRepetitiveBurst) {
+                          <div
+                            class="burst-expand-trigger"
+                            (click)="toggleRepetitiveBurst(row.stepIndex); $event.stopPropagation()"
+                          >
+                            <mat-icon class="burst-icon" [class.rotated]="isBurstExpanded(row.stepIndex)">expand_more</mat-icon>
+                            <span class="burst-label">{{ row.message }}</span>
+                          </div>
+                          @if (isBurstExpanded(row.stepIndex) && row.burstEntries) {
+                            <div class="burst-nested-entries-box">
+                              @for (ne of row.burstEntries; track ne.id) {
+                                <div
+                                  class="burst-nested-row"
+                                  (click)="selectedLogEntry.set(ne); $event.stopPropagation()"
+                                >
+                                  <span class="nested-line font-mono">L{{ ne.lineNumber }}</span>
+                                  <span class="nested-time font-mono tabular-nums">{{ formatTimestamp(ne.timestamp) }}</span>
+                                  <span class="nested-msg font-mono">{{ ne.message }}</span>
+                                </div>
+                              }
+                            </div>
+                          }
+                        } @else if (row.isFoldedGroup) {
+                          <div
+                            class="burst-expand-trigger burst-n1"
+                            (click)="toggleFoldedGroup(row.stepIndex); $event.stopPropagation()"
+                          >
+                            <mat-icon class="burst-icon" [class.rotated]="isGroupFoldedExpanded(row.stepIndex)">expand_more</mat-icon>
+                            <span class="n1-group-prefix">N+1 Loop ({{ row.foldedCount }}×):</span>
+                            <code class="n1-query-code">{{ row.message }}</code>
+                          </div>
+                          @if (isGroupFoldedExpanded(row.stepIndex) && row.foldedEntries) {
+                            <div class="burst-nested-entries-box">
+                              @for (fe of row.foldedEntries; track fe.id) {
+                                <div
+                                  class="burst-nested-row"
+                                  (click)="selectedLogEntry.set(fe); $event.stopPropagation()"
+                                >
+                                  <span class="nested-line font-mono">L{{ fe.lineNumber }}</span>
+                                  <span class="nested-time font-mono tabular-nums">{{ formatTimestamp(fe.timestamp) }}</span>
+                                  <span class="nested-msg font-mono">{{ fe.message }}</span>
+                                </div>
+                              }
+                            </div>
+                          }
+                        } @else {
+                          <span
+                            [id]="'row-line-' + row.lineNumber"
+                            [class.text-root-cause]="row.isRootCause"
+                            [class.text-cascading]="row.isCascadingError"
+                            [class.text-semantic-error]="row.level === 'ERROR' || row.level === 'FATAL'"
+                            class="log-message-span font-mono"
+                          >
+                            {{ row.message }}
+                          </span>
+                        }
+                      </td>
+                    </ng-container>
+
+                    <!-- AI Action -->
+                    <ng-container matColumnDef="aiAction">
+                      <th mat-header-cell *matHeaderCellDef class="col-ai">AI</th>
+                      <td mat-cell *matCellDef="let row" class="col-ai">
+                        <button
+                          type="button"
+                          (click)="diagnoseRowEntry(row, $event)"
+                          class="row-ai-btn btn-tactile"
+                          matTooltip="Diagnose root cause for this entry"
+                          aria-label="Diagnose root cause for this entry"
+                        >
+                          <mat-icon class="row-ai-icon">auto_awesome</mat-icon>
+                          <span>AI</span>
+                        </button>
+                      </td>
+                    </ng-container>
+
+                    <!-- Inspect Action -->
+                    <ng-container matColumnDef="inspectAction">
+                      <th mat-header-cell *matHeaderCellDef class="col-inspect"></th>
+                      <td mat-cell *matCellDef="let row" class="col-inspect">
+                        <button
+                          type="button"
+                          (click)="inspectRowEntry(row, $event)"
+                          class="row-inspect-btn btn-tactile"
+                          matTooltip="Open in Log Inspector"
+                        >
+                          Inspect
+                        </button>
+                      </td>
+                    </ng-container>
+
+                    <tr mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></tr>
+                    <tr
+                      mat-row
+                      *matRowDef="let row; columns: displayedColumns"
+                      (click)="onRowClick(row)"
+                      [class.selected-row]="selectedLogEntry()?.id === row.id"
+                      [class.root-cause-row]="row.isRootCause"
+                      class="log-table-row"
+                    ></tr>
+                  </table>
+                </div>
+              }
+            </div>
+          }
+
+          <!-- TAB 2: VIRTUAL-SCROLLED RAW LOGS VIEW -->
+          @if (activeTab() === 'raw') {
+            <div class="raw-tab-content animate-tab-enter">
+              <div class="raw-logs-card">
+                <cdk-virtual-scroll-viewport itemSize="34" class="raw-virtual-viewport">
+                  <div
+                    *cdkVirtualFor="let entry of filteredRawEntries(); trackBy: trackByEntryId"
+                    (click)="selectedLogEntry.set(entry)"
+                    class="raw-log-line btn-tactile"
+                    [class.raw-root-cause]="entry.isRootCause"
+                    [class.selected-row]="selectedLogEntry()?.id === entry.id"
+                  >
+                    <span class="raw-line-num tabular-nums font-mono">L{{ entry.lineNumber }}</span>
+                    <span
+                      class="table-badge raw-level-badge"
+                      [class.badge-root-cause]="entry.isRootCause"
+                      [class.badge-cascading]="entry.isCascadingError"
+                      [class.badge-error]="!entry.isRootCause && !entry.isCascadingError && (entry.level === 'ERROR' || entry.level === 'FATAL')"
+                      [class.badge-warn]="!entry.isRootCause && entry.level === 'WARN'"
+                      [class.badge-info]="!entry.isRootCause && entry.level === 'INFO'"
+                      [class.badge-debug]="!entry.isRootCause && (entry.level === 'DEBUG' || entry.level === 'TRACE')"
+                    >
+                      {{ entry.isRootCause ? 'Root Cause' : entry.isCascadingError ? 'Cascading' : entry.level }}
+                    </span>
+                    <span class="service-chip raw-service-tag">{{ entry.service }}</span>
+                    <span class="raw-message-text font-mono">{{ entry.message }}</span>
+                  </div>
+                </cdk-virtual-scroll-viewport>
+              </div>
+            </div>
+          }
+
+          <!-- TAB 3: N+1 RADAR VIEW -->
+          @if (activeTab() === 'radar') {
+            <div class="radar-tab-content animate-tab-enter">
+              @if (trace.n1Patterns.length > 0) {
+                <div class="radar-cards-list">
+                  @for (n1 of trace.n1Patterns; track n1.id) {
+                    <div class="radar-pattern-card">
+                      <div class="radar-card-top">
+                        <div class="radar-card-badge-group">
+                          <span class="table-badge badge-n1">
+                            {{ n1.severity }} N+1 Loop
+                          </span>
+                          <span class="radar-service-title">
+                            {{ n1.service }}
+                          </span>
+                        </div>
+                        <span class="radar-wasted-time tabular-nums font-mono">
+                          ~{{ n1.wastedDurationMs.toLocaleString() }}ms wasted ({{ n1.percentageOfTrace }}%)
+                        </span>
+                      </div>
+                      <div class="radar-signature-box font-mono">
+                        {{ n1.signature }}
+                      </div>
+                      <div class="radar-meta-row font-mono">
+                        <span>{{ n1.count }} repeated calls</span>
+                        <span>·</span>
+                        <span>Lines L{{ n1.lineNumbers.join(', L') }}</span>
+                      </div>
+                    </div>
+                  }
+                </div>
+              } @else {
+                <div class="radar-empty-state">
+                  <div class="healthy-check-circle">
+                    <mat-icon>check</mat-icon>
+                  </div>
+                  <p class="healthy-heading">No N+1 Anti-Patterns Detected</p>
+                  <p class="healthy-subtext">This execution trace has zero repeated SQL or HTTP call loops.</p>
+                </div>
+              }
+            </div>
+          }
+
+        } @else {
+          <!-- Empty State: No trace selected -->
+          <div class="no-trace-empty-state">
+            <div class="empty-glyph-box">
+              <mat-icon>insights</mat-icon>
+            </div>
+            <h4 class="empty-state-title">{{ i18n.t('noTraceSelected') }}</h4>
+            <p class="empty-state-subtitle">{{ i18n.t('noTraceSelectedSubtitle') }}</p>
+          </div>
+        }
+
+      </div>
+    </mat-drawer-content>
+
+    <!-- ========================================================================= -->
+    <!-- RIGHT-SIDE LOG INSPECTOR DRAWER (mode="over", zero timeline shift)        -->
+    <!-- ========================================================================= -->
+    <mat-drawer
+      #logDrawer
+      mode="over"
+      position="end"
+      class="log-inspector-drawer"
+      [opened]="selectedLogEntry() !== null"
+      (closedStart)="closeInspectorDrawer()"
+    >
+      @if (selectedLogEntry(); as entry) {
+        <div class="drawer-inner-shell">
+
+          <!-- Sticky Drawer Header -->
+          <div class="drawer-header-strip">
+            <div class="drawer-title-row">
+              <span class="drawer-main-title">Log Inspector</span>
+              <span class="drawer-line-pill font-mono">L{{ entry.lineNumber }}</span>
+
+              @if (entry.isRootCause) {
+                <span class="table-badge badge-root-cause">Root Cause</span>
+              } @else if (entry.isCascadingError) {
+                <span class="table-badge badge-cascading">Cascading</span>
+              } @else {
+                <span class="table-badge" [ngClass]="'badge-' + entry.level.toLowerCase()">
+                  {{ entry.level }}
+                </span>
+              }
+
+              <span class="service-chip">{{ entry.service }}</span>
+            </div>
+
+            <button
+              mat-icon-button
+              type="button"
+              (click)="closeInspectorDrawer()"
+              class="drawer-close-btn btn-tactile"
+              matTooltip="Close Inspector (Esc)"
+              aria-label="Close inspector"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+
+          <!-- Action Row -->
+          <div class="drawer-cta-strip">
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              (click)="diagnoseActiveEntry()"
+              class="drawer-ai-btn btn-tactile"
+              matTooltip="Diagnose root cause and solution with AI"
+            >
+              <mat-icon>auto_awesome</mat-icon>
+              <span>Diagnose with AI</span>
+            </button>
+
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="copyPayload(entry)"
+              class="drawer-raw-copy-btn btn-tactile"
+            >
+              <mat-icon class="sm-icon">{{ copiedPayloadId() === entry.id ? 'check' : 'content_copy' }}</mat-icon>
+              <span>{{ copiedPayloadId() === entry.id ? 'Copied' : 'Copy Raw Log' }}</span>
+            </button>
+          </div>
+
+          <!-- SECTION 1: Structured Metadata -->
+          <div class="drawer-section">
+            <div class="drawer-section-title">
+              <mat-icon class="sec-icon">tune</mat-icon>
+              <span class="overline">Structured Metadata</span>
+            </div>
+
+            <div class="metadata-grid">
+              <div class="meta-item">
+                <span class="meta-label">Timestamp</span>
+                <span class="meta-value font-mono tabular-nums">{{ formatTimestamp(entry.timestamp) }}</span>
+              </div>
+
+              <div class="meta-item">
+                <span class="meta-label">Level</span>
+                <span class="meta-value">{{ entry.level }}</span>
+              </div>
+
+              <div class="meta-item">
+                <span class="meta-label">Service</span>
+                <span class="meta-value">{{ entry.service }}</span>
+              </div>
+
+              <div class="meta-item">
+                <span class="meta-label">Source File</span>
+                <span class="meta-value font-mono">{{ entry.sourceFile || 'service.log' }}</span>
+              </div>
+
+              @if (entry.logger) {
+                <div class="meta-item full-width-item">
+                  <span class="meta-label">Logger</span>
+                  <span class="meta-value font-mono text-primary-accent">{{ entry.logger }}</span>
+                </div>
+              }
+
+              @if (entry.threadName) {
+                <div class="meta-item">
+                  <span class="meta-label">Thread</span>
+                  <span class="meta-value font-mono">[{{ entry.threadName }}]</span>
+                </div>
+              }
+
+              @if (entry.traceId) {
+                <div class="meta-item">
+                  <span class="meta-label">Trace ID</span>
+                  <span class="meta-value font-mono select-all">{{ entry.traceId }}</span>
+                </div>
+              }
+
+              @if (entry.spanId) {
+                <div class="meta-item">
+                  <span class="meta-label">Span ID</span>
+                  <span class="meta-value font-mono select-all">{{ entry.spanId }}</span>
+                </div>
+              }
+
+              @if (entry.asyncId) {
+                <div class="meta-item">
+                  <span class="meta-label">Async ID</span>
+                  <span class="meta-value font-mono">{{ entry.asyncId }}</span>
+                </div>
+              }
+
+              @if (entry.hasDuration) {
+                <div class="meta-item">
+                  <span class="meta-label">Duration</span>
+                  <span class="meta-value tabular-nums font-mono">+{{ entry.durationMs }}ms</span>
+                </div>
+              }
+            </div>
+          </div>
+
+          <!-- SECTION 2: Formatted JSON Payload -->
+          @if (extractJsonBody(entry); as jsonStr) {
+            <div class="drawer-section">
+              <div class="drawer-section-title-row">
+                <div class="drawer-section-title">
+                  <mat-icon class="sec-icon">data_object</mat-icon>
+                  <span class="overline">JSON Payload</span>
+                </div>
+                <button
+                  type="button"
+                  (click)="copyDrawerJson(jsonStr)"
+                  class="json-copy-btn btn-tactile"
+                >
+                  <mat-icon class="sm-icon">{{ copiedJson() ? 'check' : 'content_copy' }}</mat-icon>
+                  <span>{{ copiedJson() ? 'Copied' : 'Copy JSON' }}</span>
+                </button>
+              </div>
+
+              <div class="json-code-viewer">
+                <pre class="json-pre font-mono"><code>{{ jsonStr }}</code></pre>
+              </div>
+            </div>
+          }
+
+          <!-- SECTION 3: Cleaned Stack Trace -->
+          @if (cleanedSelectedStackTrace(); as cleanedStack) {
+            <div class="drawer-section">
+              <div class="drawer-section-title-row">
+                <div class="drawer-section-title">
+                  <mat-icon class="sec-icon">bug_report</mat-icon>
+                  <span class="overline">Cleaned Stack Trace</span>
+                </div>
+                <button
+                  type="button"
+                  (click)="copyDrawerStackTrace(cleanedStack.allRawLines)"
+                  class="json-copy-btn btn-tactile"
+                >
+                  <mat-icon class="sm-icon">{{ copiedStackTrace() ? 'check' : 'content_copy' }}</mat-icon>
+                  <span>{{ copiedStackTrace() ? 'Copied' : 'Copy Raw Stack' }}</span>
+                </button>
+              </div>
+
+              @if (cleanedStack.deepestCauseHeader) {
+                <div class="hoisted-deepest-cause-card">
+                  <div class="hoisted-label">
+                    <mat-icon class="hoisted-icon">arrow_upward</mat-icon>
+                    <span>Deepest Root Cause</span>
+                  </div>
+                  <div class="hoisted-header-text font-mono">
+                    {{ cleanedStack.deepestCauseHeader }}
+                  </div>
+                </div>
+              }
+
+              <div class="stack-frames-list">
+                @for (group of cleanedStack.groups; track $index) {
+                  @if (group.isAppGroup) {
+                    <div class="app-frames-group">
+                      @for (frame of group.frames; track frame.raw) {
+                        <div class="app-frame-line">
+                          <span class="app-at-label">at</span>
+                          <span class="app-class-method font-mono">{{ frame.className }}.<strong>{{ frame.methodName }}</strong></span>
+                          @if (frame.fileName) {
+                            <span class="app-line-badge font-mono">
+                              {{ frame.fileName }}{{ frame.lineNumber ? (':' + frame.lineNumber) : '' }}
+                            </span>
+                          }
+                        </div>
+                      }
+                    </div>
+                  } @else {
+                    <div class="framework-frames-group">
+                      <button
+                        type="button"
+                        (click)="toggleFrameworkGroup('fg-' + $index)"
+                        class="framework-toggle-btn btn-tactile"
+                      >
+                        <mat-icon class="sm-icon" [class.rotated]="isFrameworkGroupExpanded('fg-' + $index)">expand_more</mat-icon>
+                        <span>
+                          {{ isFrameworkGroupExpanded('fg-' + $index) ? 'Hide' : 'Show' }}
+                          {{ group.frames.length }} framework frames
+                        </span>
+                      </button>
+
+                      @if (isFrameworkGroupExpanded('fg-' + $index)) {
+                        <div class="framework-expanded-list animate-tab-enter">
+                          @for (frame of group.frames; track frame.raw) {
+                            <div class="framework-frame-line font-mono">{{ frame.raw }}</div>
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                }
+              </div>
+            </div>
+          }
+
+          <!-- SECTION 4: Raw Log Message -->
+          <div class="drawer-section">
+            <div class="drawer-section-title">
+              <mat-icon class="sec-icon">article</mat-icon>
+              <span class="overline">Raw Log Message</span>
+            </div>
+            <pre class="raw-msg-pre font-mono">{{ entry.message }}</pre>
+          </div>
+
+        </div>
+      }
+    </mat-drawer>
+
+  </mat-drawer-container>
+
+</div>

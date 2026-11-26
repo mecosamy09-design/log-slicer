@@ -1,0 +1,1342 @@
+<div
+  class="crossfile-root"
+  (dragover)="onDragOver($event)"
+  (dragleave)="onDragLeave($event)"
+  (drop)="onDrop($event)"
+  [class.drag-over-active]="isDragging()"
+>
+
+  <!-- 1. Multi-File Workspace Header -->
+  <section class="header-card">
+    <div class="header-content-row">
+      <div class="header-left">
+        <div class="title-row">
+          <div class="header-icon-badge">
+            <mat-icon>alt_route</mat-icon>
+          </div>
+          <div>
+            <h2 class="header-title">
+              <span>Distributed Trace Correlation</span>
+              <span class="file-count-badge tabular-nums font-mono">
+                {{ analyzer.uploadedFiles().length }} files
+              </span>
+            </h2>
+            <p class="header-subtitle">
+              Reconstruct end-to-end execution across Spring Sleuth, Micrometer, and worker threads
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          (click)="loadDemoFiles()"
+          class="demo-load-btn btn-tactile"
+          matTooltip="Load 4-service Sleuth demo logs"
+        >
+          <mat-icon>science</mat-icon>
+          <span>Load Sleuth Demo</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="triggerFileInput()"
+          class="add-files-btn btn-tactile"
+        >
+          <mat-icon>upload_file</mat-icon>
+          <span>Add Log Files</span>
+        </button>
+        <input
+          #fileInput
+          type="file"
+          multiple
+          accept=".log,.txt,.json"
+          (change)="onFilesSelected($event)"
+          style="display: none"
+        />
+      </div>
+    </div>
+
+    <!-- Interactive Loaded Files Scope Bar -->
+    <div class="files-chips-bar">
+      <div class="files-bar-label overline">
+        <mat-icon class="files-label-icon">layers</mat-icon>
+        <span>Scope</span>
+      </div>
+
+      <div class="chips-container">
+        <button
+          type="button"
+          (click)="analyzer.resetFileFilter()"
+          [class.active-file]="analyzer.selectedFileFilter() === 'all'"
+          class="all-files-chip-btn btn-tactile"
+        >
+          <mat-icon class="chip-filter-icon">done_all</mat-icon>
+          <span>All Files ({{ analyzer.uploadedFiles().length }})</span>
+        </button>
+
+        @for (file of analyzer.uploadedFiles(); track file.id) {
+          <div
+            class="service-file-chip btn-tactile"
+            [class.active-file]="analyzer.selectedFileFilter() === file.name"
+            [class.filtered-out]="analyzer.selectedFileFilter() !== 'all' && analyzer.selectedFileFilter() !== file.name"
+            (click)="selectFile(file.name)"
+            matTooltip="Filter traces to {{ file.name }}"
+          >
+            <span class="service-chip-badge font-mono" [ngClass]="getServiceBadgeColor(file.detectedService || file.name)">
+              {{ file.detectedService || 'service' }}
+            </span>
+            <span class="file-chip-name font-mono">{{ file.name }}</span>
+            <span class="file-chip-lines tabular-nums font-mono">{{ file.lineCount }}</span>
+            @if (analyzer.selectedFileFilter() === file.name) {
+              <span class="active-check-badge">Active</span>
+            }
+            <button
+              type="button"
+              (click)="removeFile(file.id); $event.stopPropagation()"
+              class="file-chip-remove-btn btn-tactile"
+              matTooltip="Remove file"
+              aria-label="Remove file"
+            >
+              <mat-icon class="remove-icon">close</mat-icon>
+            </button>
+          </div>
+        } @empty {
+          <div class="no-files-notice">
+            <span>Drop .log files here or load the Sleuth demo to inspect multi-service flows.</span>
+          </div>
+        }
+      </div>
+    </div>
+
+    @if (analyzer.selectedFileFilter() !== 'all') {
+      <div class="active-file-filter-banner">
+        <div class="filter-banner-left">
+          <mat-icon class="filter-banner-icon">filter_alt</mat-icon>
+          <span>
+            Scoped to file
+            <strong class="monospace-filter-name font-mono">{{ analyzer.selectedFileFilter() }}</strong>
+          </span>
+        </div>
+        <button
+          type="button"
+          (click)="analyzer.resetFileFilter()"
+          class="clear-file-filter-btn btn-tactile"
+        >
+          Show All Files
+        </button>
+      </div>
+    }
+  </section>
+
+  <!-- 2. Trace / Async ID Lookup & Quick-Pick Bar -->
+  <section class="selector-card">
+    <div class="selector-input-group">
+      <label for="traceInput" class="selector-input-label overline">
+        <mat-icon class="input-label-icon">fingerprint</mat-icon>
+        <span>Trace ID, Async ID, or Worker Thread</span>
+      </label>
+
+      <div class="input-action-row">
+        <div class="trace-input-wrap">
+          <mat-icon class="input-search-icon">search</mat-icon>
+          <input
+            id="traceInput"
+            type="text"
+            [ngModel]="inputTraceId()"
+            (ngModelChange)="inputTraceId.set($event)"
+            (keyup.enter)="analyzeTrace()"
+            placeholder="Enter Trace ID, Async ID, or worker thread..."
+            class="trace-id-input focus-halo"
+          />
+          @if (inputTraceId()) {
+            <button
+              type="button"
+              (click)="inputTraceId.set('')"
+              class="clear-input-btn"
+              matTooltip="Clear"
+              aria-label="Clear search"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          }
+        </div>
+
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          (click)="analyzeTrace()"
+          [disabled]="!inputTraceId().trim()"
+          class="analyze-btn btn-tactile"
+        >
+          <mat-icon>insights</mat-icon>
+          <span>Analyze Trace</span>
+        </button>
+      </div>
+
+      <!-- Autocomplete Matches -->
+      @if (inputTraceId().trim().length >= 2 && searchMatches().length > 0) {
+        <div class="search-matches-dropdown animate-apple-popover">
+          <div class="matches-header overline">
+            Matching Traces ({{ searchMatches().length }})
+            @if (analyzer.selectedFileFilter() !== 'all') {
+              <span class="file-scope-pill">in {{ analyzer.selectedFileFilter() }}</span>
+            }
+          </div>
+          <div class="matches-list">
+            @for (match of searchMatches(); track match.traceId) {
+              <div (click)="selectTraceId(match.traceId)" class="match-item btn-tactile">
+                <div class="match-left">
+                  <span class="match-trace-id font-mono">{{ match.traceId }}</span>
+                  <span class="match-services">{{ match.services.join(' → ') }}</span>
+                  @if (match.threadNames && match.threadNames.length > 0) {
+                    <span class="match-thread-tag font-mono">[{{ match.threadNames[0] }}]</span>
+                  }
+                </div>
+                <div class="match-right">
+                  @if (match.asyncIds && match.asyncIds.length > 0) {
+                    <span class="match-async-pill font-mono">{{ match.asyncIds[0] }}</span>
+                  }
+                  @if (match.criticalCount > 0) {
+                    <span class="match-badge-error font-mono">{{ match.criticalCount }} err</span>
+                  }
+                  @if (match.hasN1) {
+                    <span class="match-badge-warn font-mono">N+1</span>
+                  }
+                  <span class="match-duration tabular-nums font-mono">{{ match.durationMs }}ms</span>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Multi-Trace Async Banner -->
+    @if (matchingAsyncTraces().length > 1) {
+      <div class="async-multitrace-banner">
+        <div class="async-banner-left">
+          <mat-icon class="async-banner-icon">alt_route</mat-icon>
+          <span>Matches <strong>{{ matchingAsyncTraces().length }}</strong> traces across services:</span>
+        </div>
+        <div class="async-traces-chips">
+          @for (t of matchingAsyncTraces(); track t.traceId) {
+            <button
+              type="button"
+              (click)="selectTraceId(t.traceId)"
+              [class.active]="analyzer.crossFileTraceId() === t.traceId"
+              class="async-trace-chip btn-tactile"
+            >
+              <span class="chip-id font-mono">{{ t.traceId }}</span>
+              <span class="chip-services">{{ t.services.join(' › ') }}</span>
+              <span class="chip-dur tabular-nums font-mono">{{ t.durationMs }}ms</span>
+            </button>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- Quick-Pick Suggestions -->
+    @if (analyzer.smartTraceSuggestions().length > 0) {
+      <div class="suggestions-row">
+        <span class="suggestions-label overline">
+          Quick Pick
+          @if (analyzer.selectedFileFilter() !== 'all') {
+            <span class="file-hint-tag">({{ analyzer.selectedFileFilter() }})</span>
+          }
+        </span>
+        <div class="suggestions-chips-wrap">
+          @for (sug of analyzer.smartTraceSuggestions(); track sug.traceId) {
+            <button
+              type="button"
+              (click)="selectSuggestion(sug)"
+              [class.active-suggestion]="analyzer.crossFileTraceId() === sug.traceId"
+              class="suggestion-chip btn-tactile"
+              [matTooltip]="sug.detail"
+            >
+              <mat-icon class="sug-icon">{{ sug.icon }}</mat-icon>
+              <span class="sug-id font-mono">{{ sug.label }}</span>
+              <span class="sug-badge" [ngClass]="sug.badgeClass">{{ sug.badgeText }}</span>
+            </button>
+          }
+        </div>
+      </div>
+    }
+  </section>
+
+  <!-- 3. Reconstructed Distributed Trace Dashboard -->
+  @if (analyzer.crossFileCorrelation(); as corr) {
+
+    <!-- Compact Trace Identity Strip -->
+    <section class="summary-card">
+      <div class="summary-left">
+        <div class="summary-id-group">
+          <span class="overline summary-prefix">Trace</span>
+          <code class="summary-trace-id select-all">{{ corr.traceId }}</code>
+          <button
+            type="button"
+            (click)="copyTraceId(corr.traceId)"
+            class="summary-copy-btn btn-tactile"
+            [matTooltip]="copiedTraceId() === corr.traceId ? i18n.t('copied') : 'Copy Trace ID'"
+          >
+            <mat-icon class="btn-sm-icon">{{ copiedTraceId() === corr.traceId ? 'check' : 'content_copy' }}</mat-icon>
+            <span>{{ copiedTraceId() === corr.traceId ? 'Copied' : 'Copy' }}</span>
+          </button>
+        </div>
+
+        @if (getTraceHealth(corr.trace); as health) {
+          <span class="health-verdict-pill" [ngClass]="health.badgeClass">
+            <mat-icon class="health-pill-icon">{{ health.icon }}</mat-icon>
+            <span>{{ health.label }}</span>
+          </span>
+        }
+      </div>
+
+      <div class="summary-right">
+        <span class="touched-pill font-mono">
+          {{ corr.touchedFiles.length }}/{{ corr.allLoadedFiles.length }} services
+        </span>
+        <span class="duration-pill tabular-nums font-mono">
+          {{ corr.totalDurationMs.toLocaleString() }} ms
+        </span>
+        <button
+          type="button"
+          (click)="diagnoseCorrelationTrace(corr.trace)"
+          class="summary-diagnose-btn btn-tactile"
+          matTooltip="Diagnose trace with AI (shortcut: D)"
+        >
+          <mat-icon class="diagnose-icon">auto_awesome</mat-icon>
+          <span>AI Diagnose</span>
+          <kbd class="keycap-d">D</kbd>
+        </button>
+      </div>
+    </section>
+
+    <!-- Incident Verdict & Context Card -->
+    @if (diagnosticSummary(); as diag) {
+      <section
+        class="issue-investigation-card"
+        [class.verdict-critical]="diag.verdict === 'CRITICAL_ERROR'"
+        [class.verdict-warn]="diag.verdict === 'N1_BOTTLENECK' || diag.verdict === 'LATENCY_BOTTLENECK'"
+        [class.verdict-healthy]="diag.verdict === 'HEALTHY'"
+      >
+        <div class="issue-header-row">
+          <div class="issue-title-group">
+            <div class="verdict-icon-box">
+              <mat-icon class="verdict-icon">
+                @if (diag.verdict === 'CRITICAL_ERROR') { error_outline }
+                @else if (diag.verdict === 'N1_BOTTLENECK') { repeat }
+                @else if (diag.verdict === 'LATENCY_BOTTLENECK') { timer }
+                @else { check_circle_outline }
+              </mat-icon>
+            </div>
+            <div class="issue-title-copy">
+              <div class="verdict-tag-row">
+                <span class="verdict-category-tag">
+                  @if (diag.verdict === 'CRITICAL_ERROR') { Failure Detected }
+                  @else if (diag.verdict === 'N1_BOTTLENECK') { N+1 Bottleneck }
+                  @else if (diag.verdict === 'LATENCY_BOTTLENECK') { Latency Spike }
+                  @else { Clean Execution }
+                </span>
+                @if (diag.failingService) {
+                  <span class="failing-service-tag font-mono" [ngClass]="getServiceBadgeColor(diag.failingService)">
+                    {{ diag.failingService }}
+                  </span>
+                }
+              </div>
+              <h3 class="issue-main-heading">{{ diag.verdictTitle }}</h3>
+              <p class="issue-main-desc">{{ diag.verdictDescription }}</p>
+            </div>
+          </div>
+
+          <div class="issue-header-actions">
+            @if (diag.totalErrors > 0) {
+              <button
+                type="button"
+                (click)="jumpToRootCause()"
+                class="jump-root-cause-btn btn-tactile"
+                matTooltip="Jump to root cause log event"
+              >
+                <mat-icon class="jump-icon">my_location</mat-icon>
+                <span>Jump to Root Cause</span>
+                @if (diag.cascadingErrorsCount > 0) {
+                  <span class="cascading-counter-pill font-mono">+{{ diag.cascadingErrorsCount }}</span>
+                }
+              </button>
+            }
+
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              (click)="diagnoseCorrelationTrace(corr.trace)"
+              class="issue-ai-btn btn-tactile"
+            >
+              <mat-icon>auto_awesome</mat-icon>
+              <span>Diagnose Root Cause</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Diagnostic Key Facts -->
+        <div class="issue-details-grid">
+          @if (diag.failingFile || diag.failingService) {
+            <div class="detail-cell">
+              <span class="detail-label overline">Component</span>
+              <span class="detail-value">
+                {{ diag.failingService }}
+                @if (diag.failingFile) {
+                  <span class="detail-file-ref font-mono">{{ diag.failingFile }}:L{{ diag.failingLine }}</span>
+                }
+              </span>
+            </div>
+          }
+
+          @if (diag.failingThread || (diag.threadNames && diag.threadNames.length > 0)) {
+            <div class="detail-cell">
+              <span class="detail-label overline">Worker Thread</span>
+              <span class="detail-value font-mono">[{{ diag.failingThread || diag.threadNames[0] }}]</span>
+            </div>
+          }
+
+          @if (diag.failingSpanId || (diag.asyncIds && diag.asyncIds.length > 0)) {
+            <div class="detail-cell">
+              <span class="detail-label overline">Async / Span</span>
+              <span class="detail-value font-mono">{{ diag.failingSpanId || diag.asyncIds[0] }}</span>
+            </div>
+          }
+
+          <div class="detail-cell">
+            <span class="detail-label overline">Execution</span>
+            <span class="detail-value tabular-nums">
+              {{ corr.totalDurationMs }}ms · {{ corr.touchedFiles.length }} services · {{ diag.httpCalls.length }} HTTP
+            </span>
+          </div>
+        </div>
+
+        <!-- Interactive Domain Context Dropdowns -->
+        @if (contextDropdownGroups().length > 0) {
+          <div class="business-context-strip">
+            <span class="overline context-label">Context</span>
+            <div class="ctx-dropdowns-wrap">
+              @for (group of contextDropdownGroups(); track group.key) {
+                <mat-form-field
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                  class="ctx-select-field"
+                  [class.is-filtered]="group.selectedValue !== ''"
+                >
+                  <mat-select
+                    [value]="group.selectedValue"
+                    (selectionChange)="onContextDropdownChange(group.key, $event.value)"
+                    panelClass="ctx-select-panel"
+                    [attr.aria-label]="group.label"
+                  >
+                    <mat-select-trigger>
+                      <div class="ctx-trigger-row">
+                        <mat-icon class="ctx-trigger-icon">{{ group.icon }}</mat-icon>
+                        <span class="ctx-trigger-label">{{ group.shortLabel }}:</span>
+                        @if (group.selectedValue) {
+                          <strong class="ctx-trigger-val font-mono">{{ group.selectedValue }}</strong>
+                          <span class="ctx-trigger-badge font-mono tabular-nums">
+                            {{ analyzer.getTraceIdsForContext(group.key, group.selectedValue).size }}
+                          </span>
+                        } @else if (group.currentTraceValues.length > 0) {
+                          <strong class="ctx-trigger-val font-mono">{{ group.currentTraceValues[0] }}</strong>
+                          @if (group.currentTraceValues.length > 1) {
+                            <span class="ctx-trigger-badge font-mono tabular-nums">+{{ group.currentTraceValues.length - 1 }}</span>
+                          }
+                        } @else {
+                          <span class="ctx-trigger-muted">All ({{ group.options.length }})</span>
+                        }
+                      </div>
+                    </mat-select-trigger>
+
+                    <mat-option value="">
+                      <span class="ctx-option-row">
+                        <span class="ctx-option-left">All {{ group.label }}s (No filter)</span>
+                      </span>
+                    </mat-option>
+
+                    @for (opt of group.options; track opt.value) {
+                      <mat-option [value]="opt.value">
+                        <div class="ctx-option-row">
+                          <span class="ctx-option-left">
+                            @if (opt.inCurrentTrace) {
+                              <span class="ctx-option-dot" title="Present in active trace"></span>
+                            }
+                            <span class="ctx-option-val font-mono">{{ opt.value }}</span>
+                          </span>
+                          <span class="ctx-option-right">
+                            <span class="ctx-option-count font-mono tabular-nums">
+                              {{ opt.traceCount }} {{ opt.traceCount === 1 ? 'trace' : 'traces' }}
+                            </span>
+                            <button
+                              type="button"
+                              class="ctx-option-copy-btn"
+                              (click)="copyContextValue(group.key, opt.value, $event)"
+                              [attr.aria-label]="'Copy ' + opt.value"
+                              title="Copy value"
+                            >
+                              <mat-icon>{{ copiedBusinessKey() === (group.key + ':' + opt.value) ? 'check' : 'content_copy' }}</mat-icon>
+                            </button>
+                          </span>
+                        </div>
+                      </mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
+            </div>
+
+            @if (analyzer.hasActiveContextFilters()) {
+              <div class="ctx-filter-actions">
+                <button
+                  type="button"
+                  (click)="analyzer.toggleContextLineScope()"
+                  [class.is-active]="analyzer.contextFilterLineScope() === 'matching_lines'"
+                  class="ctx-scope-btn btn-tactile"
+                  [matTooltip]="analyzer.contextFilterLineScope() === 'matching_lines' ? 'Showing matching log lines & errors — click to view full trace' : 'Showing full trace — click to view matching lines only'"
+                >
+                  <mat-icon>{{ analyzer.contextFilterLineScope() === 'matching_lines' ? 'filter_list' : 'subject' }}</mat-icon>
+                  <span>{{ analyzer.contextFilterLineScope() === 'matching_lines' ? 'Matching Lines' : 'Full Trace' }}</span>
+                </button>
+
+                <button
+                  type="button"
+                  (click)="analyzer.clearAllContextFilters()"
+                  class="ctx-clear-btn btn-tactile"
+                  matTooltip="Clear all Context dropdown filters"
+                >
+                  <mat-icon>filter_alt_off</mat-icon>
+                  <span>Clear</span>
+                </button>
+              </div>
+
+              @if (contextMatchedTraces().length > 1) {
+                <div class="ctx-matched-traces-strip">
+                  <span class="ctx-matched-label">Matching traces ({{ contextMatchedTraces().length }}):</span>
+                  @for (mt of contextMatchedTraces(); track mt.traceId) {
+                    <button
+                      type="button"
+                      (click)="selectTraceId(mt.traceId)"
+                      [class.active]="corr.traceId === mt.traceId"
+                      class="ctx-matched-trace-chip btn-tactile font-mono"
+                    >
+                      <span>{{ mt.traceId }}</span>
+                      <span>· {{ mt.durationMs }}ms</span>
+                    </button>
+                  }
+                </div>
+              } @else if (contextMatchedTraces().length === 0) {
+                <div class="ctx-matched-traces-strip">
+                  <span class="ctx-matched-label">No traces match all selected Context filters simultaneously.</span>
+                </div>
+              }
+            }
+          </div>
+        }
+
+        <!-- Request Payload -->
+        @if (diag.requestPayload) {
+          <div class="payload-box">
+            <div class="payload-header overline">
+              <mat-icon class="payload-icon">data_object</mat-icon>
+              <span>Request Payload</span>
+            </div>
+            <pre class="payload-code font-mono">{{ diag.requestPayload }}</pre>
+          </div>
+        }
+
+        <!-- Cleaned Stack Trace Accordion -->
+        @if (diag.cleanedStackTrace && diag.cleanedStackTrace.groups.length > 0) {
+          <div class="stacktrace-section">
+            <div class="stacktrace-header-row">
+              <button
+                type="button"
+                (click)="showFullStackTrace.set(!showFullStackTrace())"
+                class="stacktrace-toggle-btn btn-tactile"
+              >
+                <mat-icon class="toggle-arrow-icon" [class.rotated]="showFullStackTrace()">expand_more</mat-icon>
+                <span>{{ showFullStackTrace() ? 'Hide Cleaned Stack Trace' : 'Inspect Cleaned Exception Stack Trace' }}</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="copyDrawerStackTrace(diag.stackTrace)"
+                class="copy-stack-btn btn-tactile"
+              >
+                <mat-icon class="copy-stack-icon">{{ copiedStackTrace() ? 'check' : 'content_copy' }}</mat-icon>
+                <span>{{ copiedStackTrace() ? 'Copied' : 'Copy Stack Trace' }}</span>
+              </button>
+            </div>
+
+            @if (showFullStackTrace()) {
+              <div class="cleaned-stack-container animate-tab-enter">
+                @if (diag.cleanedStackTrace.deepestCauseHeader) {
+                  <div class="hoisted-deepest-cause-card">
+                    <div class="hoisted-label">
+                      <mat-icon class="hoisted-icon">arrow_upward</mat-icon>
+                      <span>Deepest Root Cause</span>
+                    </div>
+                    <div class="hoisted-header-text font-mono">
+                      {{ diag.cleanedStackTrace.deepestCauseHeader }}
+                    </div>
+                  </div>
+                }
+
+                <div class="stack-frames-list">
+                  @for (group of diag.cleanedStackTrace.groups; track $index) {
+                    @if (group.isAppGroup) {
+                      <div class="app-frames-group">
+                        @for (frame of group.frames; track frame.raw) {
+                          <div class="app-frame-line">
+                            <span class="app-at-label">at</span>
+                            <span class="app-class-method font-mono">{{ frame.className }}.<strong>{{ frame.methodName }}</strong></span>
+                            @if (frame.fileName) {
+                              <span class="app-line-badge font-mono">
+                                {{ frame.fileName }}{{ frame.lineNumber ? (':' + frame.lineNumber) : '' }}
+                              </span>
+                            }
+                          </div>
+                        }
+                      </div>
+                    } @else {
+                      <div class="framework-frames-group">
+                        <button
+                          type="button"
+                          (click)="toggleFrameworkGroup('cf-' + $index)"
+                          class="framework-toggle-btn btn-tactile"
+                        >
+                          <mat-icon class="sm-icon" [class.rotated]="isFrameworkGroupExpanded('cf-' + $index)">expand_more</mat-icon>
+                          <span>
+                            {{ isFrameworkGroupExpanded('cf-' + $index) ? 'Hide' : 'Show' }}
+                            {{ group.frames.length }} framework frames
+                          </span>
+                        </button>
+
+                        @if (isFrameworkGroupExpanded('cf-' + $index)) {
+                          <div class="framework-expanded-list animate-tab-enter">
+                            @for (frame of group.frames; track frame.raw) {
+                              <div class="framework-frame-line font-mono">{{ frame.raw }}</div>
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    <!-- Inter-Service HTTP Calls Sequence -->
+    @if (diagnosticSummary(); as diag) {
+      @if (diag.httpCalls.length > 0) {
+        <section class="section-card">
+          <div class="section-header-row">
+            <div class="section-title-wrap">
+              <mat-icon class="section-icon">sync_alt</mat-icon>
+              <div>
+                <h3 class="section-heading">Inter-Service HTTP &amp; RPC Sequence</h3>
+                <p class="section-subtext">Select any hop to filter the event stream below</p>
+              </div>
+            </div>
+
+            <div class="hop-header-actions">
+              @if (activeHopFilter() !== null) {
+                <button
+                  type="button"
+                  (click)="clearHopFilter()"
+                  class="clear-hop-filter-pill btn-tactile"
+                >
+                  Clear Hop Filter
+                </button>
+              }
+              <span class="hop-count-tag tabular-nums font-mono">{{ diag.httpCalls.length }} HTTP calls</span>
+            </div>
+          </div>
+
+          <div class="http-calls-list">
+            @for (call of pagedHttpCalls(); track call.step) {
+              <div
+                (click)="filterByHop(call)"
+                class="http-call-row btn-tactile"
+                [class.call-error]="call.isError"
+                [class.call-active-filter]="activeHopFilter() === call.step"
+                [matTooltip]="'Filter stream to Hop #' + call.step"
+              >
+                <div class="call-step-badge font-mono">#{{ call.step }}</div>
+
+                <div class="call-route-col">
+                  <div class="call-parties">
+                    <span class="party-service font-mono" [ngClass]="getServiceBadgeColor(call.sourceService)">{{ call.sourceService }}</span>
+                    <span class="route-arrow">→</span>
+                    <span class="party-service font-mono" [ngClass]="getServiceBadgeColor(call.targetService || 'Downstream')">{{ call.targetService || 'Downstream' }}</span>
+                  </div>
+                  <span class="call-files-ref font-mono">
+                    {{ call.sourceFile }}:L{{ call.sourceLine }}
+                    @if (call.targetLine) {
+                      → {{ call.targetFile }}:L{{ call.targetLine }}
+                    }
+                  </span>
+                </div>
+
+                <div class="call-url-col">
+                  <div class="url-method-line">
+                    <span class="http-method-tag font-mono">{{ call.method }}</span>
+                    <span class="http-url-text font-mono" [title]="call.url">{{ call.url }}</span>
+                  </div>
+                  @if (call.body) {
+                    <div class="call-body-preview font-mono">Body: {{ call.body }}</div>
+                  }
+                </div>
+
+                <div class="call-status-col">
+                  <span
+                    class="http-code-pill font-mono"
+                    [class.code-error]="call.isError"
+                    [class.code-success]="!call.isError && call.statusCode === 200"
+                  >
+                    {{ call.statusCode }} {{ call.statusText }}
+                  </span>
+
+                  @if (call.durationMs !== undefined) {
+                    <span class="hop-dur-text tabular-nums font-mono">{{ call.durationMs }}ms</span>
+                  }
+
+                  @if (call.isSlow) {
+                    <span class="hop-slow-badge font-mono">Slow</span>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+
+          @if (diag.httpCalls.length > 5) {
+            <div class="http-calls-paginator-row">
+              <span class="paginator-range-info tabular-nums font-mono">
+                Showing {{ httpCallsStartIndex() }}–{{ httpCallsEndIndex() }} of {{ totalHttpCalls() }}
+              </span>
+
+              <div class="paginator-controls">
+                <button
+                  type="button"
+                  (click)="prevHttpCallsPage()"
+                  [disabled]="httpCallsPage() === 0"
+                  class="paginator-nav-btn btn-tactile"
+                >
+                  <mat-icon class="paginator-arrow">chevron_left</mat-icon>
+                  <span>Prev</span>
+                </button>
+
+                <div class="paginator-page-pills">
+                  @for (pageIdx of httpCallPagesList(); track pageIdx) {
+                    <button
+                      type="button"
+                      (click)="setHttpCallsPage(pageIdx)"
+                      [class.active]="httpCallsPage() === pageIdx"
+                      class="page-number-pill btn-tactile tabular-nums font-mono"
+                    >
+                      {{ pageIdx + 1 }}
+                    </button>
+                  }
+                </div>
+
+                <button
+                  type="button"
+                  (click)="nextHttpCallsPage()"
+                  [disabled]="httpCallsPage() >= totalHttpCallPages() - 1"
+                  class="paginator-nav-btn btn-tactile"
+                >
+                  <span>Next</span>
+                  <mat-icon class="paginator-arrow">chevron_right</mat-icon>
+                </button>
+              </div>
+            </div>
+          }
+        </section>
+      }
+    }
+
+    <!-- Microservice Hop Transition Flow -->
+    <section class="section-card">
+      <div class="section-header-row">
+        <div class="section-title-wrap">
+          <mat-icon class="section-icon">route</mat-icon>
+          <h3 class="section-heading">Service Hop Transition Flow</h3>
+        </div>
+        <span class="hop-count-tag tabular-nums font-mono">{{ corr.fileTransitionHops.length }} hops</span>
+      </div>
+
+      <div class="hops-flow-track">
+        @for (fileHop of corr.fileTransitionHops; track $index; let last = $last) {
+          <div class="hop-node-card">
+            <span class="hop-step-number tabular-nums font-mono">#{{ $index + 1 }}</span>
+            <div class="hop-service-name font-mono" [ngClass]="getServiceBadgeColor(fileHop)">
+              {{ fileHop }}
+            </div>
+          </div>
+          @if (!last) {
+            <div class="hop-connector" aria-hidden="true">
+              <span class="hop-connector-line"></span>
+              <mat-icon class="hop-arrow-icon">arrow_forward</mat-icon>
+            </div>
+          }
+        }
+      </div>
+    </section>
+
+    <!-- Microservice Distribution Grid -->
+    <section class="section-wrap">
+      <div class="section-header-row">
+        <div class="section-title-wrap">
+          <mat-icon class="section-icon">hub</mat-icon>
+          <h3 class="section-heading">Service Distribution &amp; Trace Presence</h3>
+        </div>
+        <span class="distribution-summary-tag font-mono">
+          {{ corr.touchedFiles.length }} active · {{ corr.untouchedFiles.length }} bypassed
+        </span>
+      </div>
+
+      <div class="cards-grid">
+        @for (tf of corr.touchedFiles; track tf.fileName) {
+          <div
+            class="file-stat-card btn-tactile"
+            [class.card-selected-file]="activeFileStreamTab() === tf.fileName"
+            (click)="setStreamFileTab(tf.fileName)"
+            matTooltip="Filter event stream to {{ tf.fileName }}"
+          >
+            <div
+              class="status-indicator-strip"
+              [class.indicator-danger]="tf.hasN1"
+              [class.indicator-clean]="!tf.hasN1"
+            ></div>
+
+            <div class="card-body-content">
+              <div class="card-header-line">
+                <span class="service-badge-pill font-mono" [ngClass]="getServiceBadgeColor(tf.service)">
+                  {{ tf.service }}
+                </span>
+                <span class="touched-status-badge">Active</span>
+              </div>
+
+              <div class="file-meta-row font-mono">
+                <mat-icon class="file-icon-small">description</mat-icon>
+                <span class="file-name-text">{{ tf.fileName }}</span>
+              </div>
+
+              <div class="file-stats-list">
+                <div class="stat-line">
+                  <span>Events</span>
+                  <span class="stat-value tabular-nums font-mono">{{ tf.logCount }} lines</span>
+                </div>
+                <div class="stat-line">
+                  <span>Time Spent</span>
+                  <span class="stat-value tabular-nums font-mono">{{ tf.durationMs }}ms ({{ tf.percentageOfTrace }}%)</span>
+                </div>
+                <div class="stat-line">
+                  <span>Lines</span>
+                  <span class="stat-secondary tabular-nums font-mono">L{{ tf.firstLineNumber }}–L{{ tf.lastLineNumber }}</span>
+                </div>
+              </div>
+
+              @if (tf.hasN1) {
+                <div class="file-n1-alert badge-severity-warn">
+                  <mat-icon class="alert-icon">repeat</mat-icon>
+                  <span>N+1 loop detected in this service</span>
+                </div>
+              }
+            </div>
+          </div>
+        }
+
+        @for (uf of corr.untouchedFiles; track uf) {
+          <div class="bypassed-file-card">
+            <div class="card-body-content">
+              <div class="card-header-line">
+                <span class="bypassed-name-badge font-mono">{{ uf }}</span>
+                <span class="bypassed-status-badge">Bypassed</span>
+              </div>
+              <p class="bypassed-desc">
+                Not invoked during this trace execution.
+              </p>
+            </div>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Unified Multi-File Event Stream & Non-Shifting Right Drawer -->
+    <section class="section-card">
+      <div class="stream-toolbar">
+        <div class="stream-file-tabs">
+          <button
+            type="button"
+            (click)="setStreamFileTab('all')"
+            [class.active]="activeFileStreamTab() === 'all'"
+            class="stream-tab-btn btn-tactile"
+          >
+            <span>All Files</span>
+            <span class="tab-count-badge tabular-nums font-mono">{{ corr.interleavedEntries.length }}</span>
+          </button>
+
+          @for (tf of corr.touchedFiles; track tf.fileName) {
+            <button
+              type="button"
+              (click)="setStreamFileTab(tf.fileName)"
+              [class.active]="activeFileStreamTab() === tf.fileName"
+              class="stream-tab-btn btn-tactile"
+            >
+              <span class="tab-service-tag font-mono" [ngClass]="getServiceBadgeColor(tf.service)">{{ tf.service }}</span>
+              <span>{{ tf.fileName }}</span>
+              <span class="tab-count-badge tabular-nums font-mono">{{ tf.logCount }}</span>
+            </button>
+          }
+        </div>
+
+        <div class="stream-controls-row">
+          <div class="signal-toggle-group">
+            <button
+              type="button"
+              (click)="setStreamMode('signal')"
+              [class.active]="streamMode() === 'signal'"
+              class="signal-btn btn-tactile"
+              matTooltip="Show trace boundaries, HTTP/MQ calls, warnings, errors, and root cause"
+            >
+              <mat-icon class="signal-icon">bolt</mat-icon>
+              <span>Signal-Only</span>
+            </button>
+
+            <button
+              type="button"
+              (click)="setStreamMode('all')"
+              [class.active]="streamMode() === 'all'"
+              class="signal-btn btn-tactile"
+              matTooltip="Show all raw log events"
+            >
+              <mat-icon class="signal-icon">format_list_bulleted</mat-icon>
+              <span>All Logs ({{ corr.interleavedEntries.length }})</span>
+            </button>
+          </div>
+
+          <div class="severity-quick-pills">
+            <button
+              type="button"
+              (click)="setStreamSeverity('all')"
+              [class.active]="streamSeverityFilter() === 'all'"
+              class="stream-sev-pill btn-tactile"
+            >
+              All Events
+            </button>
+
+            <button
+              type="button"
+              (click)="setStreamSeverity('errors_warnings')"
+              [class.active]="streamSeverityFilter() === 'errors_warnings'"
+              class="stream-sev-pill pill-warn-active btn-tactile"
+            >
+              <span>Errors &amp; Warnings</span>
+              @if (diagnosticSummary(); as diag) {
+                @if (diag.totalErrors > 0) {
+                  <span class="filter-err-dot font-mono">{{ diag.totalErrors }}</span>
+                }
+              }
+            </button>
+
+            <button
+              type="button"
+              (click)="setStreamSeverity('http_db')"
+              [class.active]="streamSeverityFilter() === 'http_db'"
+              class="stream-sev-pill btn-tactile"
+            >
+              HTTP &amp; DB
+            </button>
+          </div>
+
+          <div class="stream-filter-wrap">
+            <mat-icon class="stream-search-icon">search</mat-icon>
+            <input
+              type="text"
+              [ngModel]="streamFilterQuery()"
+              (ngModelChange)="streamFilterQuery.set($event)"
+              placeholder="Filter events..."
+              class="stream-search-input focus-halo"
+            />
+            @if (streamFilterQuery()) {
+              <button
+                type="button"
+                (click)="streamFilterQuery.set('')"
+                class="clear-stream-btn"
+                aria-label="Clear event filter"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+
+      <!-- Event Stream + Non-Shifting Inspector Drawer -->
+      <mat-drawer-container class="stream-drawer-container" autosize [hasBackdrop]="false">
+        <mat-drawer-content class="stream-drawer-content">
+          <div class="stream-entries-container">
+            @for (entry of visibleInterleavedEntries(); track entry.id) {
+              <div
+                (click)="openDrawerWithEntry(entry)"
+                [id]="'entry-' + entry.id"
+                class="interleaved-entry-row"
+                [class.row-error]="entry.level === 'ERROR' || entry.level === 'FATAL'"
+                [class.row-warn]="entry.level === 'WARN'"
+                [class.row-root-cause]="entry.isRootCause"
+                [class.row-active-inspect]="selectedStreamEntry()?.id === entry.id"
+              >
+                <div class="entry-meta-line">
+                  <div class="entry-meta-left">
+                    <span class="entry-line-tag font-mono">L{{ entry.lineNumber }}</span>
+                    <span class="entry-time font-mono tabular-nums">{{ formatTimestamp(entry.timestamp) }}</span>
+                    <span class="entry-source-badge font-mono" [ngClass]="getServiceBadgeColor(entry.service)">
+                      {{ entry.service }}
+                    </span>
+
+                    @if (entry.isRootCause) {
+                      <span class="table-badge badge-root-cause">Root Cause</span>
+                    } @else if (entry.isCascadingError) {
+                      <span class="table-badge badge-cascading">Cascading</span>
+                    } @else {
+                      <span class="table-badge" [ngClass]="'badge-' + entry.level.toLowerCase()">
+                        {{ entry.level }}
+                      </span>
+                    }
+
+                    @if (entry.threadName) {
+                      <span class="entry-thread-badge font-mono" [title]="'Worker: ' + entry.threadName">
+                        [{{ entry.threadName }}]
+                      </span>
+                    }
+
+                    @if (entry.asyncId) {
+                      <span class="entry-async-badge font-mono" [title]="'Async ID: ' + entry.asyncId">
+                        {{ entry.asyncId }}
+                      </span>
+                    }
+
+                    <span class="entry-file-tag font-mono">{{ entry.sourceFile }}</span>
+                  </div>
+
+                  <div class="entry-meta-right">
+                    @if (entry.hasDuration) {
+                      <span class="entry-duration tabular-nums font-mono">{{ entry.durationMs }}ms</span>
+                    }
+                    <button
+                      type="button"
+                      (click)="openDrawerWithEntry(entry); $event.stopPropagation()"
+                      class="stream-inspect-btn btn-tactile"
+                    >
+                      Inspect
+                    </button>
+                  </div>
+                </div>
+
+                <div class="entry-msg-text font-mono" [class.text-root-cause]="entry.isRootCause">
+                  {{ entry.message }}
+                </div>
+              </div>
+            } @empty {
+              <div class="no-stream-events">
+                <mat-icon class="no-events-icon">search_off</mat-icon>
+                <span>No events match the active file and severity filters.</span>
+                <button
+                  type="button"
+                  (click)="activeFileStreamTab.set('all'); streamSeverityFilter.set('all'); streamFilterQuery.set(''); setStreamMode('all')"
+                  class="reset-filters-link btn-tactile"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            }
+          </div>
+
+          @if (totalStreamEntriesCount() > streamVisibleCount()) {
+            <div class="stream-pagination-bar">
+              <span class="stream-paging-info font-mono tabular-nums">
+                Showing {{ visibleInterleavedEntries().length }} of {{ totalStreamEntriesCount() }} events
+              </span>
+              <div class="stream-paging-actions">
+                <button type="button" (click)="loadMoreEntries()" class="paging-btn btn-tactile">
+                  <mat-icon class="sm-icon">expand_more</mat-icon>
+                  <span>Load +100</span>
+                </button>
+                <button type="button" (click)="showAllEntries()" class="paging-btn btn-tactile">
+                  <span>Show All ({{ totalStreamEntriesCount() }})</span>
+                </button>
+              </div>
+            </div>
+          }
+        </mat-drawer-content>
+
+        <!-- Right-Side Inspector Drawer (mode="over", zero layout shift) -->
+        <mat-drawer
+          #streamDrawer
+          mode="over"
+          position="end"
+          class="log-inspector-drawer"
+          [opened]="selectedStreamEntry() !== null"
+          (closedStart)="closeDrawer()"
+        >
+          @if (selectedStreamEntry(); as entry) {
+            <div class="drawer-inner-shell">
+              <div class="drawer-header-strip">
+                <div class="drawer-title-row">
+                  <span class="drawer-main-title">Log Inspector</span>
+                  <span class="drawer-line-pill font-mono">L{{ entry.lineNumber }}</span>
+
+                  @if (entry.isRootCause) {
+                    <span class="table-badge badge-root-cause">Root Cause</span>
+                  } @else if (entry.isCascadingError) {
+                    <span class="table-badge badge-cascading">Cascading</span>
+                  } @else {
+                    <span class="table-badge" [ngClass]="'badge-' + entry.level.toLowerCase()">
+                      {{ entry.level }}
+                    </span>
+                  }
+
+                  <span class="service-chip">{{ entry.service }}</span>
+                </div>
+
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="closeDrawer()"
+                  class="drawer-close-btn btn-tactile"
+                  matTooltip="Close Inspector"
+                  aria-label="Close inspector"
+                >
+                  <mat-icon>close</mat-icon>
+                </button>
+              </div>
+
+              <div class="drawer-cta-strip">
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="button"
+                  (click)="diagnoseActiveEntry()"
+                  class="drawer-ai-btn btn-tactile"
+                >
+                  <mat-icon>auto_awesome</mat-icon>
+                  <span>Diagnose with AI</span>
+                </button>
+
+                <button
+                  mat-stroked-button
+                  type="button"
+                  (click)="copyPayload(entry)"
+                  class="drawer-raw-copy-btn btn-tactile"
+                >
+                  <mat-icon class="sm-icon">content_copy</mat-icon>
+                  <span>Copy Raw Log</span>
+                </button>
+              </div>
+
+              <div class="drawer-section">
+                <div class="drawer-section-title">
+                  <mat-icon class="sec-icon">tune</mat-icon>
+                  <span class="overline">Structured Metadata</span>
+                </div>
+
+                <div class="metadata-grid">
+                  <div class="meta-item">
+                    <span class="meta-label">Timestamp</span>
+                    <span class="meta-value font-mono tabular-nums">{{ formatTimestamp(entry.timestamp) }}</span>
+                  </div>
+                  <div class="meta-item">
+                    <span class="meta-label">Level</span>
+                    <span class="meta-value">{{ entry.level }}</span>
+                  </div>
+                  <div class="meta-item">
+                    <span class="meta-label">Service</span>
+                    <span class="meta-value">{{ entry.service }}</span>
+                  </div>
+                  <div class="meta-item">
+                    <span class="meta-label">Source File</span>
+                    <span class="meta-value font-mono">{{ entry.sourceFile || 'service.log' }}</span>
+                  </div>
+
+                  @if (entry.logger) {
+                    <div class="meta-item full-width-item">
+                      <span class="meta-label">Logger</span>
+                      <span class="meta-value font-mono text-primary-accent">{{ entry.logger }}</span>
+                    </div>
+                  }
+                  @if (entry.threadName) {
+                    <div class="meta-item">
+                      <span class="meta-label">Thread</span>
+                      <span class="meta-value font-mono">[{{ entry.threadName }}]</span>
+                    </div>
+                  }
+                  @if (entry.traceId) {
+                    <div class="meta-item">
+                      <span class="meta-label">Trace ID</span>
+                      <span class="meta-value font-mono select-all">{{ entry.traceId }}</span>
+                    </div>
+                  }
+                  @if (entry.spanId) {
+                    <div class="meta-item">
+                      <span class="meta-label">Span ID</span>
+                      <span class="meta-value font-mono select-all">{{ entry.spanId }}</span>
+                    </div>
+                  }
+                  @if (entry.asyncId) {
+                    <div class="meta-item">
+                      <span class="meta-label">Async ID</span>
+                      <span class="meta-value font-mono">{{ entry.asyncId }}</span>
+                    </div>
+                  }
+                  @if (entry.hasDuration) {
+                    <div class="meta-item">
+                      <span class="meta-label">Duration</span>
+                      <span class="meta-value tabular-nums font-mono">+{{ entry.durationMs }}ms</span>
+                    </div>
+                  }
+                </div>
+              </div>
+
+              @if (extractJsonBody(entry); as jsonStr) {
+                <div class="drawer-section">
+                  <div class="drawer-section-title-row">
+                    <div class="drawer-section-title">
+                      <mat-icon class="sec-icon">data_object</mat-icon>
+                      <span class="overline">JSON Payload</span>
+                    </div>
+                    <button
+                      type="button"
+                      (click)="copyDrawerJson(jsonStr)"
+                      class="json-copy-btn btn-tactile"
+                    >
+                      <mat-icon class="sm-icon">{{ copiedJson() ? 'check' : 'content_copy' }}</mat-icon>
+                      <span>{{ copiedJson() ? 'Copied' : 'Copy JSON' }}</span>
+                    </button>
+                  </div>
+                  <div class="json-code-viewer">
+                    <pre class="json-pre font-mono"><code>{{ jsonStr }}</code></pre>
+                  </div>
+                </div>
+              }
+
+              @if (cleanedSelectedStackTrace(); as cleanedStack) {
+                <div class="drawer-section">
+                  <div class="drawer-section-title-row">
+                    <div class="drawer-section-title">
+                      <mat-icon class="sec-icon">bug_report</mat-icon>
+                      <span class="overline">Cleaned Stack Trace</span>
+                    </div>
+                    <button
+                      type="button"
+                      (click)="copyDrawerStackTrace(cleanedStack.allRawLines)"
+                      class="json-copy-btn btn-tactile"
+                    >
+                      <mat-icon class="sm-icon">{{ copiedStackTrace() ? 'check' : 'content_copy' }}</mat-icon>
+                      <span>{{ copiedStackTrace() ? 'Copied' : 'Copy Raw Stack' }}</span>
+                    </button>
+                  </div>
+
+                  @if (cleanedStack.deepestCauseHeader) {
+                    <div class="hoisted-deepest-cause-card">
+                      <div class="hoisted-label">
+                        <mat-icon class="hoisted-icon">arrow_upward</mat-icon>
+                        <span>Deepest Root Cause</span>
+                      </div>
+                      <div class="hoisted-header-text font-mono">
+                        {{ cleanedStack.deepestCauseHeader }}
+                      </div>
+                    </div>
+                  }
+
+                  <div class="stack-frames-list">
+                    @for (group of cleanedStack.groups; track $index) {
+                      @if (group.isAppGroup) {
+                        <div class="app-frames-group">
+                          @for (frame of group.frames; track frame.raw) {
+                            <div class="app-frame-line">
+                              <span class="app-at-label">at</span>
+                              <span class="app-class-method font-mono">{{ frame.className }}.<strong>{{ frame.methodName }}</strong></span>
+                              @if (frame.fileName) {
+                                <span class="app-line-badge font-mono">
+                                  {{ frame.fileName }}{{ frame.lineNumber ? (':' + frame.lineNumber) : '' }}
+                                </span>
+                              }
+                            </div>
+                          }
+                        </div>
+                      } @else {
+                        <div class="framework-frames-group">
+                          <button
+                            type="button"
+                            (click)="toggleFrameworkGroup('sd-' + $index)"
+                            class="framework-toggle-btn btn-tactile"
+                          >
+                            <mat-icon class="sm-icon" [class.rotated]="isFrameworkGroupExpanded('sd-' + $index)">expand_more</mat-icon>
+                            <span>
+                              {{ isFrameworkGroupExpanded('sd-' + $index) ? 'Hide' : 'Show' }}
+                              {{ group.frames.length }} framework frames
+                            </span>
+                          </button>
+
+                          @if (isFrameworkGroupExpanded('sd-' + $index)) {
+                            <div class="framework-expanded-list animate-tab-enter">
+                              @for (frame of group.frames; track frame.raw) {
+                                <div class="framework-frame-line font-mono">{{ frame.raw }}</div>
+                              }
+                            </div>
+                          }
+                        </div>
+                      }
+                    }
+                  </div>
+                </div>
+              }
+
+              <div class="drawer-section">
+                <div class="drawer-section-title">
+                  <mat-icon class="sec-icon">article</mat-icon>
+                  <span class="overline">Raw Log Message</span>
+                </div>
+                <pre class="raw-msg-pre font-mono">{{ entry.message }}</pre>
+              </div>
+            </div>
+          }
+        </mat-drawer>
+      </mat-drawer-container>
+    </section>
+
+  } @else {
+    <section class="crossfile-empty-state">
+      <div class="empty-icon-wrap">
+        <mat-icon class="empty-icon">alt_route</mat-icon>
+      </div>
+      <h3 class="empty-title">Select a Trace or Scope by File</h3>
+      <p class="empty-subtitle">
+        Pick a trace from Quick Pick above or search by Trace ID, Async ID, or worker thread to inspect its end-to-end distributed flow.
+      </p>
+      @if (analyzer.smartTraceSuggestions().length > 0) {
+        <button
+          mat-stroked-button
+          color="primary"
+          type="button"
+          (click)="selectSuggestion(analyzer.smartTraceSuggestions()[0])"
+          class="empty-action-btn btn-tactile"
+        >
+          <mat-icon>play_arrow</mat-icon>
+          <span>Inspect {{ analyzer.smartTraceSuggestions()[0].label }}</span>
+        </button>
+      }
+    </section>
+  }
+
+</div>

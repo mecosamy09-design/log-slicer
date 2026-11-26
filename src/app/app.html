@@ -1,0 +1,103 @@
+<div class="app-shell">
+  
+  <!-- Sticky Top Header & Live Noise Controls -->
+  <app-top-header></app-top-header>
+
+  <!-- Dedicated Settings Page (Retained in DOM for 0ms transitions) -->
+  <app-settings-page
+    class="workspace-view animate-tab-enter"
+    [style.display]="analyzer.activeView() === 'settings' ? 'flex' : 'none'"
+  ></app-settings-page>
+
+  <!-- If report is loaded: Main Workspace Row (Zero Gaps, Flush Edge-to-Edge) -->
+  @if (analyzer.report()) {
+    <div
+      class="app-workspace-row"
+      [style.display]="analyzer.activeView() === 'settings' ? 'none' : 'flex'"
+    >
+      <!-- Cross-File Correlation View (Kept alive in DOM for instant 0ms routing) -->
+      <app-cross-file-correlation
+        class="workspace-view animate-tab-enter"
+        [style.display]="analyzer.activeView() === 'crossfile' ? 'flex' : 'none'"
+      ></app-cross-file-correlation>
+
+      <!-- Targeted Scoped Error Results -->
+      <app-scoped-errors
+        class="workspace-view animate-tab-enter"
+        [style.display]="analyzer.activeView() === 'scoped' ? 'flex' : 'none'"
+      ></app-scoped-errors>
+
+      <!-- Master-Detail Split Pane Trace Explorer (Kept alive in DOM for instant 0ms routing) -->
+      <app-trace-explorer
+        class="workspace-view animate-tab-enter"
+        [style.display]="analyzer.activeView() === 'explorer' ? 'flex' : 'none'"
+      ></app-trace-explorer>
+    </div>
+  } @else {
+    @if (analyzer.activeView() !== 'settings') {
+      <!-- Empty Landing State (Calm MD3 / Better Stack Workspace) -->
+      <div class="landing-container">
+        <div class="landing-card">
+          <div class="monogram-card">
+            <mat-icon class="monogram-icon">insights</mat-icon>
+          </div>
+
+          <h1 class="landing-title">LogSlicer</h1>
+          <p class="landing-subtitle">
+            {{ i18n.t('appSubtitle') }}
+          </p>
+
+          <!-- Primary Action & Calm Secondary Demo Actions -->
+          <div class="landing-actions">
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              (click)="analyzer.openIngestionModal()"
+              class="upload-btn btn-tactile"
+            >
+              <mat-icon>upload_file</mat-icon>
+              <span>{{ i18n.t('uploadFiles') }}</span>
+            </button>
+
+            <div class="landing-divider-row">
+              <span class="landing-divider-line"></span>
+              <span class="landing-divider-label">or explore a sample dataset</span>
+              <span class="landing-divider-line"></span>
+            </div>
+
+            <div class="demo-links-row">
+              <button
+                type="button"
+                (click)="analyzer.loadMultiServiceDemo()"
+                class="demo-action-btn btn-tactile"
+              >
+                <mat-icon class="demo-action-icon">hub</mat-icon>
+                <span>Multi-Service Demo (4 files)</span>
+              </button>
+              <button
+                type="button"
+                (click)="analyzer.loadSampleLogs()"
+                class="demo-action-btn btn-tactile"
+              >
+                <mat-icon class="demo-action-icon">repeat</mat-icon>
+                <span>Single Trace N+1 Demo</span>
+              </button>
+            </div>
+          </div>
+
+          <p class="landing-privacy-note">
+            <mat-icon class="privacy-icon">shield</mat-icon>
+            <span>100% local in-browser parsing · Zero log data leaves your machine</span>
+          </p>
+        </div>
+      </div>
+    }
+  }
+
+  <!-- Ingestion Modal (Opened when clicking "New Log / Paste" or if requested) -->
+  @if (analyzer.isIngestionModalOpen()) {
+    <app-ingestion-modal></app-ingestion-modal>
+  }
+
+</div>

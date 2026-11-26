@@ -1,0 +1,489 @@
+<header class="top-header-root">
+
+  <!-- 1. Primary App Bar (52px fixed height, seamless shell) -->
+  <mat-toolbar class="top-app-bar">
+
+    <!-- Leading Controls: Sidebar Toggle, Brand, View Switcher & Loaded Source -->
+    <div class="header-leading">
+
+      <!-- Collapsible Trace Sidebar Toggle Button -->
+      @if (analyzer.report() && analyzer.activeView() === 'explorer') {
+        <button
+          mat-icon-button
+          type="button"
+          (click)="analyzer.toggleSidebar()"
+          [class.active-toggle]="analyzer.isSidebarOpen()"
+          class="header-icon-btn btn-tactile"
+          matTooltip="Toggle Trace Sidebar (⌘B / [)"
+        >
+          <mat-icon>view_sidebar</mat-icon>
+        </button>
+      }
+
+      <button
+        type="button"
+        class="brand-group"
+        (click)="analyzer.activeView() === 'settings' ? analyzer.closeSettingsView() : null"
+      >
+        <div class="brand-monogram">
+          <mat-icon class="brand-icon">insights</mat-icon>
+        </div>
+        <span class="brand-title">LogSlicer</span>
+      </button>
+
+      <!-- Direct Primary View Switcher (Unobstructed 1-Click Navigation) -->
+      @if (analyzer.report()) {
+        <div class="header-divider-v"></div>
+
+        <nav class="view-nav-switcher" aria-label="Primary views">
+          <button
+            type="button"
+            (click)="analyzer.setActiveView('explorer')"
+            [class.active]="analyzer.activeView() === 'explorer'"
+            class="view-nav-btn btn-tactile"
+          >
+            <mat-icon class="view-nav-icon">view_timeline</mat-icon>
+            <span>{{ i18n.t('tabOverview') }}</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="analyzer.setActiveView('crossfile')"
+            [class.active]="analyzer.activeView() === 'crossfile'"
+            class="view-nav-btn btn-tactile"
+          >
+            <mat-icon class="view-nav-icon">hub</mat-icon>
+            <span>{{ i18n.t('tabCrossFile') }}</span>
+          </button>
+          <button
+            type="button"
+            (click)="analyzer.setActiveView('scoped')"
+            [class.active]="analyzer.activeView() === 'scoped'"
+            class="view-nav-btn btn-tactile"
+          >
+            <mat-icon class="view-nav-icon">error_outline</mat-icon>
+            <span>Scoped Errors</span>
+          </button>
+        </nav>
+      }
+
+      <!-- Loaded Source Files Chip -->
+      @if (analyzer.report(); as report) {
+        <button
+          type="button"
+          class="loaded-files-tag btn-tactile"
+          (click)="analyzer.openIngestionModal()"
+          [matTooltip]="'Loaded files: ' + report.loadedFiles.join(', ') + ' — click to manage or upload'"
+        >
+          <mat-icon class="file-icon">description</mat-icon>
+          <span class="file-name-text">{{ report.loadedFiles[0] }}</span>
+          @if (report.loadedFiles.length > 1) {
+            <span class="file-more-count">+{{ report.loadedFiles.length - 1 }}</span>
+          }
+        </button>
+      }
+    </div>
+
+    <!-- Trailing Actions: Upload, AI Diagnose, Theme, Settings & Menu -->
+    <div class="header-trailing">
+
+      <!-- Direct Upload / New Log Action -->
+      <button
+        type="button"
+        (click)="analyzer.openIngestionModal()"
+        class="header-secondary-btn btn-tactile"
+        [matTooltip]="i18n.t('newLogPaste')"
+      >
+        <mat-icon class="btn-leading-icon">upload_file</mat-icon>
+        <span class="btn-text-label">Upload</span>
+      </button>
+
+      <!-- Prominent Calm AI Diagnose Button for Active Trace -->
+      @if (analyzer.selectedTrace(); as activeTrace) {
+        <button
+          type="button"
+          (click)="diagnoseCurrentThread()"
+          class="navbar-ai-diagnose-btn btn-tactile"
+          [matTooltip]="'AI Root Cause Diagnosis for ' + activeTrace.traceId + ' (shortcut: D)'"
+        >
+          <mat-icon class="navbar-ai-icon">auto_awesome</mat-icon>
+          <span class="navbar-ai-label">AI Diagnose</span>
+          <span class="navbar-thread-pill" [title]="activeTrace.traceId">
+            {{ activeTrace.traceId.length > 12 ? (activeTrace.traceId.slice(0, 10) + '…') : activeTrace.traceId }}
+          </span>
+          <kbd class="navbar-keycap">D</kbd>
+        </button>
+      }
+
+      <div class="header-divider-v trailing-divider"></div>
+
+      <!-- Direct Light / Dark Mode Switcher -->
+      <button
+        mat-icon-button
+        type="button"
+        (click)="theme.toggleTheme()"
+        class="header-icon-btn btn-tactile"
+        [matTooltip]="theme.theme() === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
+      >
+        <mat-icon>{{ theme.theme() === 'dark' ? 'light_mode' : 'dark_mode' }}</mat-icon>
+      </button>
+
+      <!-- Direct Settings Shortcut Button -->
+      <button
+        mat-icon-button
+        type="button"
+        (click)="analyzer.activeView() === 'settings' ? analyzer.closeSettingsView() : analyzer.openSettingsView()"
+        [class.active-toggle]="analyzer.activeView() === 'settings'"
+        class="header-icon-btn btn-tactile"
+        matTooltip="Settings & Preferences"
+      >
+        <mat-icon>settings</mat-icon>
+      </button>
+
+      <!-- Consolidated Overflow Menu -->
+      <div class="header-menu-anchor">
+        <button
+          mat-icon-button
+          type="button"
+          (click)="toggleNavMenu()"
+          [class.active-toggle]="isNavMenuOpen()"
+          class="header-icon-btn btn-tactile"
+          matTooltip="Workspace Menu"
+        >
+          <mat-icon>more_vert</mat-icon>
+        </button>
+
+        @if (isNavMenuOpen()) {
+          <div class="menu-backdrop" (click)="closeNavMenu()"></div>
+
+          <div class="nav-dropdown-panel animate-apple-popover">
+
+            <button
+              type="button"
+              (click)="analyzer.openIngestionModal(); closeNavMenu()"
+              class="menu-item-row btn-tactile"
+            >
+              <mat-icon class="item-icon">upload_file</mat-icon>
+              <span class="item-label">{{ i18n.t('newLogPaste') }}</span>
+            </button>
+
+            @if (analyzer.report()) {
+              <div class="menu-divider"></div>
+              <div class="menu-section-header">Workspace Views</div>
+
+              <button
+                type="button"
+                (click)="analyzer.setActiveView('explorer'); closeNavMenu()"
+                [class.active]="analyzer.activeView() === 'explorer'"
+                class="menu-item-row btn-tactile"
+              >
+                <mat-icon class="item-icon">view_timeline</mat-icon>
+                <span class="item-label">{{ i18n.t('tabOverview') }}</span>
+                @if (analyzer.activeView() === 'explorer') {
+                  <mat-icon class="item-check">check</mat-icon>
+                }
+              </button>
+
+              <button
+                type="button"
+                (click)="analyzer.setActiveView('crossfile'); closeNavMenu()"
+                [class.active]="analyzer.activeView() === 'crossfile'"
+                class="menu-item-row btn-tactile"
+              >
+                <mat-icon class="item-icon">hub</mat-icon>
+                <span class="item-label">{{ i18n.t('tabCrossFile') }}</span>
+                @if (analyzer.activeView() === 'crossfile') {
+                  <mat-icon class="item-check">check</mat-icon>
+                }
+              </button>
+
+              @if (analyzer.selectedTrace(); as activeTrace) {
+                <button
+                  type="button"
+                  (click)="diagnoseCurrentThread(); closeNavMenu()"
+                  class="menu-item-row btn-tactile"
+                >
+                  <mat-icon class="item-icon ai-color-icon">auto_awesome</mat-icon>
+                  <span class="item-label">AI Diagnose ({{ activeTrace.traceId.length > 10 ? (activeTrace.traceId.slice(0, 8) + '…') : activeTrace.traceId }})</span>
+                  <kbd class="item-keycap">D</kbd>
+                </button>
+              }
+            }
+
+            <div class="menu-divider"></div>
+
+            <button
+              type="button"
+              (click)="analyzer.openSettingsView(); closeNavMenu()"
+              [class.active]="analyzer.activeView() === 'settings'"
+              class="menu-item-row btn-tactile"
+            >
+              <mat-icon class="item-icon">settings</mat-icon>
+              <span class="item-label">{{ i18n.t('settings') }}</span>
+              @if (analyzer.activeView() === 'settings') {
+                <mat-icon class="item-check">check</mat-icon>
+              }
+            </button>
+
+            @if (analyzer.report()) {
+              <div class="menu-divider"></div>
+
+              <button
+                type="button"
+                (click)="analyzer.reset(); closeNavMenu()"
+                class="menu-item-row menu-item-danger btn-tactile"
+              >
+                <mat-icon class="item-icon">restart_alt</mat-icon>
+                <span class="item-label">{{ i18n.t('reset') }}</span>
+              </button>
+            }
+
+          </div>
+        }
+      </div>
+    </div>
+
+  </mat-toolbar>
+
+  <!-- 1b. Targeted Scoped Error Filter Bar (usable before or after a log is loaded) -->
+  <div class="scoped-bar">
+    <mat-icon class="scoped-bar-icon">filter_alt</mat-icon>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="scoped-field scoped-type">
+      <mat-select
+        [value]="analyzer.scopedFilterType()"
+        (selectionChange)="onScopedTypeChange($event.value)"
+        aria-label="Filter type"
+      >
+        @for (opt of scopedOptions; track opt.value) {
+          <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="scoped-field scoped-value">
+      <input
+        matInput
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        class="font-mono"
+        placeholder="supplierId 5544, traceId, errorId, thread name…"
+        aria-label="Filter value"
+        [ngModel]="scopedDraft()"
+        (ngModelChange)="onScopedValueInput($event)"
+        (keydown.enter)="applyScopedNow()"
+      />
+    </mat-form-field>
+    <mat-slide-toggle
+      class="scoped-toggle"
+      [checked]="analyzer.scopedErrorsOnly()"
+      [disabled]="!analyzer.scopedFilter()"
+      (change)="analyzer.setScopedFilter({ errorsOnly: $event.checked })"
+    >
+      Errors Only for Target
+    </mat-slide-toggle>
+    @if (analyzer.scopedFilter()) {
+      <span class="scoped-pill" [class.is-empty]="analyzer.report() && analyzer.scopedResult().errorCount === 0">
+        <span class="scoped-pill-dot"></span>{{ scopedPillText() }}
+      </span>
+      <button type="button" class="scoped-clear-btn btn-tactile" (click)="clearScopedFilter()">
+        <mat-icon>filter_alt_off</mat-icon><span>Clear Filter</span>
+      </button>
+    }
+  </div>
+
+  <!-- 2. Quiet Tonal Telemetry Strip & Noise Filters -->
+  @if (analyzer.report(); as report) {
+    <div class="summary-strip">
+
+      <div class="telemetry-row">
+
+        <!-- Lines Analyzed -->
+        <div class="telemetry-cell">
+          <span class="telemetry-label">{{ i18n.t('totalLines') }}</span>
+          <span class="telemetry-val tabular-nums font-mono">
+            {{ report.summary.totalLinesProcessed.toLocaleString() }}
+          </span>
+          @if (report.summary.filteredNoiseLines > 0) {
+            <span class="telemetry-subval tabular-nums">
+              {{ report.summary.filteredPercentage }}% noise stripped
+            </span>
+          }
+        </div>
+
+        <span class="telemetry-sep" aria-hidden="true"></span>
+
+        <!-- Unique Traces -->
+        <div class="telemetry-cell">
+          <span class="telemetry-label">{{ i18n.t('uniqueTraces') }}</span>
+          <span class="telemetry-val tabular-nums font-mono">
+            {{ report.summary.totalTraces }}
+          </span>
+        </div>
+
+        <span class="telemetry-sep" aria-hidden="true"></span>
+
+        <!-- N+1 Anomalies -->
+        <div class="telemetry-cell">
+          <span class="telemetry-label">N+1 Bottlenecks</span>
+          @if (report.summary.n1PatternsCount > 0) {
+            <span class="telemetry-status-pill pill-danger tabular-nums font-mono">
+              <span class="status-dot"></span>
+              {{ report.summary.n1PatternsCount }} detected
+            </span>
+          } @else {
+            <span class="telemetry-status-pill pill-clean font-mono">
+              <span class="status-dot"></span>
+              Clean
+            </span>
+          }
+        </div>
+
+        <span class="telemetry-sep" aria-hidden="true"></span>
+
+        <!-- Max Latency (Clickable to inspect slowest trace) -->
+        <button
+          type="button"
+          (click)="focusSlowestTrace()"
+          class="telemetry-cell clickable-cell btn-tactile"
+          matTooltip="Jump to the slowest trace in Explorer"
+        >
+          <span class="telemetry-label">Max Latency</span>
+          <span class="telemetry-val tabular-nums font-mono latency-val">
+            {{ report.slowestTraces[0]?.durationMs?.toLocaleString() || 0 }} ms
+          </span>
+          <mat-icon class="latency-arrow-icon">arrow_forward</mat-icon>
+        </button>
+
+      </div>
+
+      <!-- Progressive Disclosure Noise Filters Popover -->
+      <div class="filters-popover-anchor">
+        <button
+          type="button"
+          (click)="toggleFiltersPopover()"
+          [class.active]="isFiltersPopoverOpen() || activeFilterCount() > 0"
+          class="filters-trigger-btn btn-tactile"
+        >
+          <mat-icon class="filter-icon">tune</mat-icon>
+          <span class="filter-title">Noise Filters</span>
+          @if (activeFilterCount() > 0) {
+            <span class="filter-count-badge tabular-nums font-mono">
+              {{ activeFilterCount() }}
+            </span>
+          }
+          <mat-icon class="chevron-icon" [class.rotated]="isFiltersPopoverOpen()">expand_more</mat-icon>
+        </button>
+
+        @if (isFiltersPopoverOpen()) {
+          <div class="menu-backdrop" (click)="closeFiltersPopover()"></div>
+
+          <div class="filter-popover animate-apple-popover">
+            <div class="popover-header">
+              <span class="popover-title">Noise &amp; Telemetry Filters</span>
+              <button
+                type="button"
+                (click)="closeFiltersPopover()"
+                class="popover-close-btn btn-tactile"
+                aria-label="Close filters"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            </div>
+
+            <div class="filter-toggles-list">
+              <button
+                type="button"
+                (click)="analyzer.toggleHealthAndMetrics()"
+                class="filter-toggle-row btn-tactile"
+                [class.is-on]="analyzer.noiseConfig().healthAndMetrics"
+              >
+                <span class="toggle-label-group">
+                  <span class="toggle-dot" [class.active]="analyzer.noiseConfig().healthAndMetrics"></span>
+                  <span>Health &amp; Actuator</span>
+                </span>
+                <span class="mini-switch" [class.on]="analyzer.noiseConfig().healthAndMetrics">
+                  <span class="mini-switch-thumb"></span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                (click)="analyzer.toggleSecurityAndAuth()"
+                class="filter-toggle-row btn-tactile"
+                [class.is-on]="analyzer.noiseConfig().securityAndAuth"
+              >
+                <span class="toggle-label-group">
+                  <span class="toggle-dot" [class.active]="analyzer.noiseConfig().securityAndAuth"></span>
+                  <span>Security &amp; Tokens</span>
+                </span>
+                <span class="mini-switch" [class.on]="analyzer.noiseConfig().securityAndAuth">
+                  <span class="mini-switch-thumb"></span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                (click)="analyzer.toggleCorsPreflight()"
+                class="filter-toggle-row btn-tactile"
+                [class.is-on]="analyzer.noiseConfig().corsPreflight"
+              >
+                <span class="toggle-label-group">
+                  <span class="toggle-dot" [class.active]="analyzer.noiseConfig().corsPreflight"></span>
+                  <span>CORS Preflight</span>
+                </span>
+                <span class="mini-switch" [class.on]="analyzer.noiseConfig().corsPreflight">
+                  <span class="mini-switch-thumb"></span>
+                </span>
+              </button>
+            </div>
+
+            <div class="custom-patterns-box">
+              <span class="custom-patterns-label">Custom Ignore Regex</span>
+
+              <div class="custom-input-row">
+                <input
+                  type="text"
+                  [(ngModel)]="customRegexInput"
+                  (keydown.enter)="addCustomRule()"
+                  placeholder="Regex pattern..."
+                  class="custom-regex-input focus-halo"
+                />
+                <button
+                  type="button"
+                  (click)="addCustomRule()"
+                  class="custom-add-btn btn-tactile"
+                >
+                  Add
+                </button>
+              </div>
+
+              @if (analyzer.noiseConfig().customIgnore.length > 0) {
+                <div class="custom-chips-wrap custom-scrollbar">
+                  @for (pat of analyzer.noiseConfig().customIgnore; track pat) {
+                    <span class="custom-rule-chip">
+                      <span class="chip-text">{{ pat }}</span>
+                      <button
+                        type="button"
+                        (click)="analyzer.removeCustomIgnore(pat)"
+                        class="chip-remove-btn"
+                        aria-label="Remove pattern"
+                      >
+                        <mat-icon>close</mat-icon>
+                      </button>
+                    </span>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+
+    </div>
+  }
+
+</header>
+
+@if (ai.isSettingsOpen()) {
+  <app-ai-settings-modal></app-ai-settings-modal>
+}

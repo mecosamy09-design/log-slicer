@@ -1,0 +1,98 @@
+<div class="se-root">
+  <div class="se-toolbar">
+    <div class="se-title">
+      <mat-icon class="se-title-icon">error_outline</mat-icon>
+      <span>Scoped Errors</span>
+      @if (analyzer.scopedFilter(); as f) {
+        <span class="se-count font-mono">{{ result().errorCount }} {{ result().errorCount === 1 ? 'error' : 'errors' }}</span>
+        @if (result().traceIds.size) {
+          <span class="se-sub">across {{ result().traceIds.size }} {{ result().traceIds.size === 1 ? 'trace' : 'traces' }}</span>
+        }
+      }
+    </div>
+    <div class="se-actions">
+      <button mat-flat-button color="primary" type="button" class="se-ai-btn btn-tactile"
+        [disabled]="!hits().length" (click)="diagnose(null)">
+        <mat-icon>auto_awesome</mat-icon><span>Diagnose with AI</span>
+      </button>
+    </div>
+  </div>
+
+  @if (!analyzer.scopedFilter()) {
+    <div class="se-empty">
+      <mat-icon>filter_alt</mat-icon>
+      <h4>Enter a target to see its errors</h4>
+      <p>Use the filter bar above: supplierId, beId, traceId, asyncId, threadId or errorId.</p>
+    </div>
+  } @else if (!hits().length) {
+    <div class="se-empty">
+      <mat-icon>check_circle</mat-icon>
+      <h4>No errors matched “{{ analyzer.scopedFilter()?.value }}”</h4>
+      <p>Nothing in the loaded file(s) logged an ERROR for this target. Try Auto-Detect or another ID type.</p>
+    </div>
+  } @else {
+    <mat-drawer-container class="se-container" [hasBackdrop]="false" autosize>
+      <mat-drawer-content class="se-content">
+        <div class="se-head-row">
+          <span class="c-time">Time</span><span class="c-lvl">Level</span><span class="c-svc">Service</span>
+          <span class="c-why">Match</span><span class="c-msg">Message</span><span class="c-act"></span>
+        </div>
+        <cdk-virtual-scroll-viewport itemSize="46" class="se-viewport">
+          <div *cdkVirtualFor="let hit of hits(); trackBy: trackHit" class="se-row"
+            [class.is-selected]="selected() === hit" (click)="open(hit)" tabindex="0" (keydown.enter)="open(hit)">
+            <span class="c-time font-mono">{{ time(hit) }}</span>
+            <span class="c-lvl"><span class="lvl-badge" [ngClass]="'lvl-' + hit.entry.level.toLowerCase()">{{ hit.entry.level }}</span></span>
+            <span class="c-svc" [title]="hit.entry.sourceFile || ''">{{ hit.entry.service }}</span>
+            <span class="c-why"><span class="why-chip" [ngClass]="'why-' + hit.reason">{{ reasonLabel(hit.reason) }}</span></span>
+            <span class="c-msg">
+              <span class="msg-text">{{ hit.entry.message }}</span>
+              @if (stackLines(hit).length) {
+                <span class="stack-chip font-mono">+{{ stackLines(hit).length }} stack lines</span>
+              }
+            </span>
+            <span class="c-act">
+              <button mat-icon-button type="button" class="row-btn" matTooltip="Diagnose with AI" (click)="diagnose(hit, $event)">
+                <mat-icon>auto_awesome</mat-icon>
+              </button>
+            </span>
+          </div>
+        </cdk-virtual-scroll-viewport>
+      </mat-drawer-content>
+
+      <mat-drawer mode="over" position="end" class="se-drawer" [opened]="selected() !== null" (closedStart)="close()">
+        @if (selected(); as hit) {
+          <div class="se-drawer-shell">
+            <div class="se-drawer-head">
+              <span class="lvl-badge" [ngClass]="'lvl-' + hit.entry.level.toLowerCase()">{{ hit.entry.level }}</span>
+              <span class="drawer-title">Log Inspector</span>
+              <span class="drawer-pill font-mono">L{{ hit.entry.lineNumber }}</span>
+              <button mat-icon-button type="button" (click)="close()" aria-label="Close inspector"><mat-icon>close</mat-icon></button>
+            </div>
+            <div class="se-drawer-cta">
+              <button mat-flat-button color="primary" type="button" class="btn-tactile" (click)="diagnose(hit)">
+                <mat-icon>auto_awesome</mat-icon><span>Diagnose with AI</span>
+              </button>
+              <button mat-stroked-button type="button" class="btn-tactile" [disabled]="!hit.traceId" (click)="openInExplorer(hit)">
+                <mat-icon>view_timeline</mat-icon><span>Open trace</span>
+              </button>
+              <button mat-stroked-button type="button" class="btn-tactile" (click)="copy(hit.entry.rawLines.join('\n'))">
+                <mat-icon>content_copy</mat-icon><span>Copy</span>
+              </button>
+            </div>
+            <dl class="se-meta">
+              <dt>Match</dt><dd>{{ reasonLabel(hit.reason) }}</dd>
+              <dt>Service</dt><dd>{{ hit.entry.service }}</dd>
+              <dt>File</dt><dd class="font-mono">{{ hit.entry.sourceFile || '—' }}</dd>
+              <dt>Time</dt><dd class="font-mono">{{ hit.entry.timestamp || '—' }}</dd>
+              <dt>traceId</dt><dd class="font-mono">{{ hit.traceId || '—' }}</dd>
+              @if (hit.entry.threadName) { <dt>Thread</dt><dd class="font-mono">{{ hit.entry.threadName }}</dd> }
+              @if (hit.entry.asyncId) { <dt>asyncId</dt><dd class="font-mono">{{ hit.entry.asyncId }}</dd> }
+            </dl>
+            <div class="se-section-title">Message &amp; Stack Trace</div>
+            <pre class="se-stack font-mono">{{ hit.entry.rawLines.length ? hit.entry.rawLines.join('\n') : hit.entry.message }}</pre>
+          </div>
+        }
+      </mat-drawer>
+    </mat-drawer-container>
+  }
+</div>

@@ -1,0 +1,559 @@
+<div
+  class="settings-backdrop animate-apple-backdrop"
+  (click)="close()"
+>
+  <div
+    class="settings-modal-window shadow-modal animate-apple-modal"
+    (click)="$event.stopPropagation()"
+  >
+    <!-- Modal Header -->
+    <div class="settings-header">
+      <div class="settings-title-group">
+        <div class="settings-icon-badge shadow-xs">
+          <mat-icon class="settings-icon">settings</mat-icon>
+        </div>
+        <div>
+          <h3 class="settings-heading">
+            {{ i18n.t('aiSettingsTitle') }}
+          </h3>
+          <p class="settings-subheading">
+            {{ i18n.t('aiSettingsSubtitle') }}
+          </p>
+        </div>
+      </div>
+
+      <button
+        mat-icon-button
+        type="button"
+        (click)="close()"
+        class="settings-close-btn btn-tactile"
+        matTooltip="Close"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
+    </div>
+
+    <!-- Modal Body -->
+    <div class="settings-body custom-scrollbar">
+      
+      <!-- 1. Engine Provider Segmented Switcher -->
+      <div class="settings-field-group">
+        <label class="settings-field-label">
+          {{ i18n.t('aiProvider') }}
+        </label>
+        <div class="provider-switch-grid shadow-input">
+          <button
+            type="button"
+            (click)="setProvider('gemini')"
+            [class.active]="ai.config().provider === 'gemini'"
+            class="provider-btn btn-tactile"
+          >
+            <span class="provider-dot" [class.connected]="ai.config().provider === 'gemini' && ai.connectionStatus() === 'connected'"></span>
+            <mat-icon class="gemini-icon">auto_awesome</mat-icon>
+            <span>Google Gemini</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="setProvider('ollama')"
+            [class.active]="ai.config().provider === 'ollama'"
+            class="provider-btn btn-tactile"
+          >
+            <span class="provider-dot" [class.connected]="ai.config().provider === 'ollama' && ai.connectionStatus() === 'connected'"></span>
+            <span>Local Ollama</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="setProvider('openai_compatible')"
+            [class.active]="ai.config().provider === 'openai_compatible'"
+            class="provider-btn btn-tactile"
+          >
+            <span class="provider-dot" [class.connected]="ai.config().provider === 'openai_compatible' && ai.connectionStatus() === 'connected'"></span>
+            <span>OpenAI Compatible</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. Google Gemini Settings -->
+      @if (ai.config().provider === 'gemini') {
+        <div class="settings-card shadow-xs">
+          
+          <!-- Endpoint & Connection Status Indicator -->
+          <div class="settings-subgroup">
+            <div class="status-indicator-header">
+              <span class="subgroup-label">
+                Google Gemini API
+              </span>
+
+              <!-- Live Connection Status Pill -->
+              <div class="live-status-pill">
+                @if (ai.connectionStatus() === 'connected') {
+                  <span class="status-indicator-dot connected-dot"></span>
+                  <span class="status-text connected-text">
+                    {{ i18n.t('connectedStatus') }} ({{ ai.activeModelName() }})
+                  </span>
+                } @else if (ai.connectionStatus() === 'checking') {
+                  <span class="status-indicator-dot checking-dot"></span>
+                  <span class="status-text checking-text">
+                    {{ i18n.t('checkingStatus') }}
+                  </span>
+                } @else {
+                  <span class="status-indicator-dot disconnected-dot"></span>
+                  <span class="status-text disconnected-text">
+                    {{ i18n.t('disconnectedStatus') }}
+                  </span>
+                }
+              </div>
+            </div>
+
+            <!-- Error Banner if Connection Failed -->
+            @if (ai.connectionError(); as err) {
+              <div class="gemini-error-banner badge-severity-error">
+                <mat-icon class="banner-icon">error_outline</mat-icon>
+                <span>{{ err }}</span>
+              </div>
+            }
+
+            <!-- API Key Input -->
+            <div class="settings-subgroup">
+              <div class="label-with-link">
+                <span class="subgroup-label">
+                  Gemini API Key (AIzaSy...)
+                </span>
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="api-key-link"
+                >
+                  Get free API key ↗
+                </a>
+              </div>
+              <div class="input-with-eye">
+                <input
+                  [type]="showGeminiKey() ? 'text' : 'password'"
+                  [ngModel]="ai.config().geminiApiKey"
+                  (ngModelChange)="onGeminiKeyChange($event)"
+                  placeholder="AIzaSy..."
+                  class="settings-text-input shadow-input focus-halo"
+                />
+                <button
+                  type="button"
+                  (click)="toggleShowGeminiKey()"
+                  class="eye-btn btn-tactile"
+                  [matTooltip]="showGeminiKey() ? 'Hide API Key' : 'Show API Key'"
+                >
+                  <mat-icon class="eye-icon">{{ showGeminiKey() ? 'visibility_off' : 'visibility' }}</mat-icon>
+                </button>
+              </div>
+            </div>
+
+            <!-- Model Selection Chips -->
+            <div class="settings-subgroup">
+              <span class="subgroup-label">
+                Gemini Model
+              </span>
+              <div class="gemini-models-grid shadow-input">
+                <button
+                  type="button"
+                  (click)="onGeminiModelChange('gemini-1.5-flash')"
+                  [class.active]="ai.config().geminiModel === 'gemini-1.5-flash'"
+                  class="gemini-model-btn btn-tactile"
+                >
+                  <span class="model-btn-name">gemini-1.5-flash</span>
+                  <span class="model-btn-desc">Fast · Recommended</span>
+                </button>
+                <button
+                  type="button"
+                  (click)="onGeminiModelChange('gemini-2.0-flash')"
+                  [class.active]="ai.config().geminiModel === 'gemini-2.0-flash'"
+                  class="gemini-model-btn btn-tactile"
+                >
+                  <span class="model-btn-name">gemini-2.0-flash</span>
+                  <span class="model-btn-desc">Next-Gen Speed</span>
+                </button>
+                <button
+                  type="button"
+                  (click)="onGeminiModelChange('gemini-1.5-pro')"
+                  [class.active]="ai.config().geminiModel === 'gemini-1.5-pro'"
+                  class="gemini-model-btn btn-tactile"
+                >
+                  <span class="model-btn-name">gemini-1.5-pro</span>
+                  <span class="model-btn-desc">Deep Reasoning</span>
+                </button>
+              </div>
+              <input
+                type="text"
+                [ngModel]="ai.config().geminiModel"
+                (ngModelChange)="onGeminiModelChange($event)"
+                placeholder="Or custom model (e.g. gemini-1.5-flash)"
+                class="settings-text-input shadow-input focus-halo"
+                style="margin-top: 6px;"
+              />
+            </div>
+
+            <!-- Endpoint URL (Optional / Advanced) -->
+            <div class="settings-subgroup">
+              <span class="subgroup-label">
+                Endpoint URL (Optional)
+              </span>
+              <input
+                type="text"
+                [ngModel]="ai.config().geminiBaseUrl"
+                (ngModelChange)="onGeminiUrlChange($event)"
+                placeholder="https://generativelanguage.googleapis.com/v1beta"
+                class="settings-text-input shadow-input focus-halo"
+              />
+              <span class="tuning-hint-text">
+                Accepts base URL, Vertex AI proxy, or full Google AI Studio endpoint.
+              </span>
+            </div>
+
+            <!-- Test Connection Button -->
+            <div class="test-conn-row">
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="testConnection()"
+                class="test-btn btn-tactile"
+              >
+                <mat-icon>check_circle</mat-icon>
+                <span>Test Gemini Connection</span>
+              </button>
+            </div>
+
+          </div>
+
+        </div>
+      }
+
+      <!-- 2. Local Ollama Settings -->
+      @if (ai.config().provider === 'ollama') {
+        <div class="settings-card shadow-xs">
+          
+          <!-- Endpoint & Connection Status Indicator -->
+          <div class="settings-subgroup">
+            <div class="status-indicator-header">
+              <span class="subgroup-label">
+                Ollama Endpoint
+              </span>
+
+              <!-- Live Connection Status Pill -->
+              <div class="live-status-pill">
+                @if (ai.connectionStatus() === 'connected') {
+                  <span class="status-indicator-dot connected-dot"></span>
+                  <span class="status-text connected-text">
+                    {{ i18n.t('connectedStatus') }}
+                  </span>
+                } @else if (ai.connectionStatus() === 'checking') {
+                  <span class="status-indicator-dot checking-dot"></span>
+                  <span class="status-text checking-text">
+                    {{ i18n.t('checkingStatus') }}
+                  </span>
+                } @else {
+                  <span class="status-indicator-dot disconnected-dot"></span>
+                  <span class="status-text disconnected-text">
+                    {{ i18n.t('disconnectedStatus') }}
+                  </span>
+                }
+              </div>
+            </div>
+
+            <div class="endpoint-input-row">
+              <input
+                type="text"
+                [ngModel]="ai.config().ollamaBaseUrl"
+                (ngModelChange)="onOllamaUrlChange($event)"
+                placeholder="http://localhost:11434"
+                class="settings-text-input shadow-input focus-halo"
+              />
+              <button
+                mat-button
+                type="button"
+                (click)="refreshModels()"
+                class="refresh-models-btn shadow-xs"
+                [matTooltip]="i18n.t('refreshModels')"
+              >
+                <mat-icon class="refresh-icon">refresh</mat-icon>
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            @if (ai.connectionError(); as connErr) {
+              <p class="conn-error-text">
+                {{ connErr }}
+              </p>
+            }
+          </div>
+
+          <!-- Installed Model Selection -->
+          <div class="settings-subgroup">
+            <span class="subgroup-label">
+              Installed Model
+            </span>
+            <select
+              [ngModel]="ai.config().ollamaModel"
+              (ngModelChange)="onOllamaModelChange($event)"
+              class="model-select shadow-input focus-halo"
+            >
+              @for (m of ai.availableModels(); track m) {
+                <option [value]="m">{{ m }}</option>
+              }
+            </select>
+            <span class="tuning-hint-text">
+              Active tuning: <code class="tuning-code">keep_alive: 30m</code>, <code class="tuning-code">temperature: 0.2</code>
+            </span>
+          </div>
+
+        </div>
+      }
+
+      <!-- Performance & Speed Tuning Section -->
+      <div class="settings-card shadow-xs">
+        <div class="status-indicator-header">
+          <label class="settings-field-label">
+            {{ i18n.t('speedProfile') }}
+          </label>
+          <span class="cpu-opt-tag">
+            CPU-Optimized (P-Cores)
+          </span>
+        </div>
+
+        <div class="speed-grid shadow-input">
+          <button
+            type="button"
+            (click)="setSpeedProfile('turbo')"
+            [class.active]="ai.config().speedProfile === 'turbo'"
+            class="speed-option-btn btn-tactile"
+          >
+            <span class="speed-option-title">{{ i18n.t('speedTurbo') }}</span>
+            <span class="speed-option-sub">1K ctx · 160 tok</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="setSpeedProfile('balanced')"
+            [class.active]="ai.config().speedProfile === 'balanced'"
+            class="speed-option-btn btn-tactile"
+          >
+            <span class="speed-option-title">{{ i18n.t('speedBalanced') }}</span>
+            <span class="speed-option-sub">1.5K ctx · 220 tok</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="setSpeedProfile('deep')"
+            [class.active]="ai.config().speedProfile === 'deep'"
+            class="speed-option-btn btn-tactile"
+          >
+            <span class="speed-option-title">{{ i18n.t('speedDeep') }}</span>
+            <span class="speed-option-sub">2K ctx · 320 tok</span>
+          </button>
+        </div>
+
+        <!-- CPU Thread Tuning (For Intel Hybrid CPUs) -->
+        <div class="cpu-thread-box">
+          <div class="status-indicator-header">
+            <span class="subgroup-label">
+              {{ i18n.t('cpuThreads') }}
+            </span>
+            <span class="p-core-guard-tag">
+              P-Core Barrier Guard
+            </span>
+          </div>
+          <div class="thread-options-grid shadow-input">
+            <button
+              type="button"
+              (click)="setNumThread(4)"
+              [class.active]="ai.config().numThread === 4"
+              class="thread-btn"
+            >
+              4 (Optimal)
+            </button>
+            <button
+              type="button"
+              (click)="setNumThread(6)"
+              [class.active]="ai.config().numThread === 6"
+              class="thread-btn"
+            >
+              6 Cores
+            </button>
+            <button
+              type="button"
+              (click)="setNumThread(8)"
+              [class.active]="ai.config().numThread === 8"
+              class="thread-btn"
+            >
+              8 Cores
+            </button>
+            <button
+              type="button"
+              (click)="setNumThread(0)"
+              [class.active]="ai.config().numThread === 0"
+              class="thread-btn"
+            >
+              Auto
+            </button>
+          </div>
+          <p class="cpu-hint-text">
+            {{ i18n.t('cpuThreadsHint') }}
+          </p>
+        </div>
+      </div>
+
+      <!-- 3. OpenAI-Compatible Settings -->
+      @if (ai.config().provider === 'openai_compatible') {
+        <div class="settings-card shadow-xs">
+          <!-- Connection Status Pill -->
+          <div class="status-indicator-header">
+            <span class="subgroup-label">
+              OpenAI Compatible Provider
+            </span>
+            <div class="live-status-pill">
+              @if (ai.connectionStatus() === 'connected') {
+                <span class="status-indicator-dot connected-dot"></span>
+                <span class="status-text connected-text">
+                  {{ i18n.t('connectedStatus') }}
+                </span>
+              } @else {
+                <span class="status-indicator-dot disconnected-dot"></span>
+                <span class="status-text disconnected-text">
+                  {{ i18n.t('disconnectedStatus') }}
+                </span>
+              }
+            </div>
+          </div>
+
+          @if (ai.config().openaiApiKey.startsWith('AIzaSy') || ai.config().openaiBaseUrl.includes('google')) {
+            <div class="gemini-auto-detected-badge badge-severity-info">
+              <mat-icon class="banner-icon">auto_awesome</mat-icon>
+              <span>Google Gemini detected: Requests will automatically route using official Gemini streaming API.</span>
+            </div>
+          }
+
+          <div class="settings-subgroup">
+            <span class="subgroup-label">
+              API Base URL
+            </span>
+            <input
+              type="text"
+              [ngModel]="ai.config().openaiBaseUrl"
+              (ngModelChange)="onOpenAiUrlChange($event)"
+              placeholder="https://api.openai.com/v1"
+              class="settings-text-input shadow-input focus-halo"
+            />
+          </div>
+
+          <div class="settings-subgroup">
+            <span class="subgroup-label">
+              API Key (Stored in LocalStorage)
+            </span>
+            <input
+              type="password"
+              [ngModel]="ai.config().openaiApiKey"
+              (ngModelChange)="onOpenAiKeyChange($event)"
+              placeholder="sk-... or AIzaSy..."
+              class="settings-text-input shadow-input focus-halo"
+            />
+          </div>
+
+          <div class="settings-subgroup">
+            <span class="subgroup-label">
+              Model Name
+            </span>
+            <input
+              type="text"
+              [ngModel]="ai.config().openaiModel"
+              (ngModelChange)="onOpenAiModelChange($event)"
+              placeholder="gpt-4o-mini or gemini-1.5-flash"
+              class="settings-text-input shadow-input focus-halo"
+            />
+          </div>
+
+          <!-- Test Connection Button -->
+          <div class="test-conn-row">
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="testConnection()"
+              class="test-btn btn-tactile"
+            >
+              <mat-icon>check_circle</mat-icon>
+              <span>Test Connection</span>
+            </button>
+          </div>
+        </div>
+      }
+
+      <!-- 4. Explanation Language Toggle -->
+      <div class="settings-field-group">
+        <label class="settings-field-label">
+          {{ i18n.t('explanationLang') }}
+        </label>
+        <div class="provider-switch-grid shadow-input">
+          <button
+            type="button"
+            (click)="setLanguage('en')"
+            [class.active]="ai.config().language === 'en'"
+            class="provider-btn"
+          >
+            English (Standard)
+          </button>
+
+          <button
+            type="button"
+            (click)="setLanguage('ar')"
+            [class.active]="ai.config().language === 'ar'"
+            class="provider-btn"
+          >
+            العربية (Arabic)
+          </button>
+        </div>
+      </div>
+
+      <!-- 5. Setup Quick Commands Helper -->
+      <div class="setup-helper-card shadow-xs">
+        <div class="status-indicator-header">
+          <span class="setup-helper-title">Quick Setup (Linux/macOS)</span>
+        </div>
+        <div class="command-box shadow-xs">
+          <code class="command-code">ollama run qwen2.5-coder:1.5b</code>
+          <button
+            type="button"
+            (click)="copyRunCommand()"
+            class="command-copy-btn"
+          >
+            {{ copiedCommand() === 'run' ? '✓' : 'Copy' }}
+          </button>
+        </div>
+        <div class="command-box shadow-xs">
+          <code class="command-code">OLLAMA_ORIGINS="*" ollama serve</code>
+          <button
+            type="button"
+            (click)="copyServeCommand()"
+            class="command-copy-btn"
+          >
+            {{ copiedCommand() === 'serve' ? '✓' : 'Copy' }}
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Modal Footer -->
+    <div class="settings-footer">
+      <span class="auto-saved-hint">Settings saved automatically</span>
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        (click)="close()"
+        class="settings-done-btn shadow-xs"
+      >
+        Done
+      </button>
+    </div>
+
+  </div>
+</div>

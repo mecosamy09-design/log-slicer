@@ -1,0 +1,84 @@
+@if (analyzer.report() && analyzer.report()!.n1Patterns.length > 0) {
+  <section class="n1-alerts-card">
+
+    <!-- Collapsible Header Strip -->
+    <div (click)="toggleCollapse()" class="n1-alerts-header">
+      <div class="header-title-group">
+        <span class="danger-dot"></span>
+        <h2 class="alerts-heading">
+          <span>{{ i18n.t('n1AlertsTitle') }}</span>
+          <span class="count-pill tabular-nums font-mono">
+            {{ analyzer.report()!.n1Patterns.length }}
+          </span>
+        </h2>
+      </div>
+
+      <button
+        type="button"
+        class="collapse-toggle-btn btn-tactile"
+      >
+        <span>{{ isCollapsed() ? 'Show' : 'Hide' }}</span>
+        <mat-icon class="chevron-icon" [class.rotated]="!isCollapsed()">expand_more</mat-icon>
+      </button>
+    </div>
+
+    <!-- Collapsible Diagnostic Rows List -->
+    <div class="accordion-grid" [class.open]="!isCollapsed()">
+      <div class="accordion-inner">
+        @for (pat of analyzer.report()!.n1Patterns; track pat.id) {
+          <div (click)="inspectPattern(pat)" class="diagnostic-row">
+            <div
+              class="status-indicator-bar"
+              [class.critical]="pat.severity === 'CRITICAL'"
+              [class.warning]="pat.severity !== 'CRITICAL'"
+            ></div>
+
+            <div class="row-left-details">
+              <div class="badge-group">
+                <span
+                  [class]="pat.severity === 'CRITICAL' ? 'badge-severity-error' : 'badge-severity-warn'"
+                  class="n1-count-badge tabular-nums font-mono"
+                >
+                  {{ pat.count }}× N+1
+                </span>
+
+                <span class="query-type-badge font-mono">
+                  {{ pat.callType === 'DB_QUERY' ? 'SQL' : 'HTTP' }}
+                </span>
+
+                <span class="service-chip">{{ pat.service }}</span>
+              </div>
+
+              <code class="query-signature-code select-all" [title]="pat.signature">
+                {{ pat.signature }}
+              </code>
+            </div>
+
+            <div class="row-right-details font-mono">
+              <div class="duration-metrics tabular-nums">
+                <span class="wasted-time">~{{ pat.wastedDurationMs.toLocaleString() }} ms</span>
+                @if (pat.percentageOfTrace > 0) {
+                  <span class="percentage-text">({{ pat.percentageOfTrace }}%)</span>
+                }
+              </div>
+
+              <span class="line-range-text tabular-nums">
+                L{{ pat.lineNumbers[0] }}–{{ pat.lineNumbers[pat.lineNumbers.length - 1] }}
+              </span>
+
+              <button
+                type="button"
+                (click)="$event.stopPropagation(); inspectPattern(pat)"
+                class="inspect-row-btn btn-tactile"
+              >
+                <span>Inspect</span>
+                <mat-icon class="inspect-arrow-icon">arrow_forward</mat-icon>
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+
+  </section>
+}

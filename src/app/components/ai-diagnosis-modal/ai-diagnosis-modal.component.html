@@ -1,0 +1,807 @@
+<div
+  class="ai-modal-root"
+  [class.standalone-backdrop]="!dialogRef"
+  [class.is-closing]="ai.isModalClosing()"
+  (click)="!dialogRef ? close() : null"
+>
+  <div
+    [class.stacked-primary-recede]="isPromptModalOpen()"
+    [class.is-closing]="ai.isModalClosing()"
+    class="primary-modal-window animate-macos-modal"
+    (click)="$event.stopPropagation()"
+  >
+    <!-- ============================================== -->
+    <!-- STICKY MODAL HEADER                            -->
+    <!-- ============================================== -->
+    <div class="modal-header-strip">
+      
+      <!-- Top Title Row with Controls -->
+      <div class="header-main-row">
+        <div class="header-title-box">
+          <div class="header-icon-badge shadow-xs">
+            <mat-icon class="header-star-icon">insights</mat-icon>
+          </div>
+          <div>
+            <h3 class="modal-title-text">
+              @if (ai.activeEntry(); as entry) {
+                {{ ai.config().language === 'ar' ? 'تشخيص السبب الجذري للسطر L' + entry.lineNumber : 'Line L' + entry.lineNumber + ' Root Cause Diagnosis' }}
+              } @else {
+                {{ ai.config().language === 'ar' ? 'تشخيص المسار الذكي' : 'Thread Root Cause Diagnosis' }}
+              }
+            </h3>
+          </div>
+        </div>
+
+        <div class="header-controls-group">
+          <!-- Segmented Speed Profile Switcher (Turbo vs Balanced vs Deep) -->
+          <div class="speed-switcher shadow-input">
+            <button
+              type="button"
+              (click)="setSpeedProfile('turbo')"
+              [class.active]="ai.config().speedProfile === 'turbo'"
+              class="speed-btn btn-tactile"
+              matTooltip="Turbo (~4s): 4 P-cores, high-speed inference"
+            >
+              Turbo
+            </button>
+            <button
+              type="button"
+              (click)="setSpeedProfile('balanced')"
+              [class.active]="ai.config().speedProfile === 'balanced'"
+              class="speed-btn btn-tactile"
+              matTooltip="Balanced (~7s): Standard diagnosis"
+            >
+              Balanced
+            </button>
+            <button
+              type="button"
+              (click)="setSpeedProfile('deep')"
+              [class.active]="ai.config().speedProfile === 'deep'"
+              class="speed-btn btn-tactile"
+              matTooltip="Deep (~12s): Comprehensive analysis"
+            >
+              Deep
+            </button>
+          </div>
+
+          <!-- Segmented Language Switcher (EN LTR vs عربي RTL) -->
+          <div class="lang-switcher shadow-input">
+            <button
+              type="button"
+              (click)="switchLanguage('en')"
+              [class.active]="ai.config().language === 'en'"
+              class="lang-btn btn-tactile"
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              (click)="switchLanguage('ar')"
+              [class.active]="ai.config().language === 'ar'"
+              class="lang-btn btn-tactile"
+            >
+              عربي
+            </button>
+          </div>
+
+          <!-- Re-analyze Icon Button -->
+          <button
+            mat-button
+            type="button"
+            (click)="reAnalyze()"
+            [disabled]="ai.isStreaming()"
+            class="reanalyze-btn btn-tactile shadow-xs"
+            matTooltip="Re-analyze thread"
+          >
+            <mat-icon class="reanalyze-icon" [class.spinning]="ai.isStreaming()">refresh</mat-icon>
+            <span class="reanalyze-label">{{ ai.config().language === 'ar' ? 'إعادة التحليل' : 'Re-analyze' }}</span>
+          </button>
+
+          <!-- Close Modal Icon with Esc Keycap Badge -->
+          <button
+            mat-icon-button
+            type="button"
+            (click)="close()"
+            class="modal-close-icon-btn btn-tactile"
+            matTooltip="Close (Esc)"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+      </div>
+
+      <!-- Immediate Thread Context Strip (0ms Pre-Rendered) -->
+      @if (ai.activeTrace(); as trace) {
+        <div class="context-strip">
+          <div class="context-trace-info">
+            <span class="context-label">Trace:</span>
+            <code dir="ltr" class="context-trace-id" [title]="trace.traceId">
+              {{ trace.traceId }}
+            </code>
+            <button
+              type="button"
+              (click)="copyTraceId()"
+              class="copy-context-btn"
+              [matTooltip]="copiedTraceId() ? 'Copied' : 'Copy Trace ID'"
+            >
+              @if (copiedTraceId()) {
+                <span class="check-success">✓</span>
+              } @else {
+                <mat-icon class="copy-icon">content_copy</mat-icon>
+              }
+            </button>
+          </div>
+
+          <div class="context-meta-info">
+            <span class="context-duration tabular-nums">{{ trace.durationMs.toLocaleString() }}ms</span>
+            <span class="meta-dot">·</span>
+            <span class="context-hops" [title]="trace.serviceHops.join(' › ')">
+              {{ trace.serviceHops.join(' › ') }}
+            </span>
+            @if (ai.activeEntry(); as entry) {
+              <span class="meta-dot">·</span>
+              <span class="n1-tag badge-severity-error">
+                Target: L{{ entry.lineNumber }} [{{ entry.service }}] {{ entry.level }}
+              </span>
+            }
+            @if (trace.hasN1) {
+              <span class="n1-tag badge-severity-warn">
+                N+1
+              </span>
+            }
+          </div>
+        </div>
+      }
+
+    </div>
+
+    <!-- Live Status / Streaming Banner with Performance Telemetry -->
+    @if (ai.isStreaming()) {
+      <div class="streaming-banner">
+        <div class="streaming-left">
+          <span class="streaming-ping-dot"></span>
+          <span>{{ ai.config().language === 'ar' ? 'جاري استقبال التحليل اللحظي...' : 'Streaming from ' + ai.activeModelName() + '...' }}</span>
+          <span class="speed-profile-badge">
+            {{ ai.config().speedProfile === 'turbo' ? 'Turbo' : ai.config().speedProfile === 'balanced' ? 'Balanced' : 'Deep' }} (4 P-Cores)
+          </span>
+        </div>
+        <div class="streaming-right">
+          <div class="telemetry-figures tabular-nums">
+            <span>{{ ai.streamingDurationSec() }}s</span>
+            @if (ai.streamingTokensPerSec() > 0) {
+              <span>·</span>
+              <span>{{ ai.streamingTokensPerSec() }} tok/s</span>
+            }
+          </div>
+          <button
+            type="button"
+            (click)="ai.abortStreaming()"
+            class="abort-btn badge-severity-error"
+          >
+            Abort
+          </button>
+        </div>
+      </div>
+      <mat-progress-bar mode="indeterminate" class="streaming-progress-bar"></mat-progress-bar>
+    }
+
+    <!-- ============================================== -->
+    <!-- MODAL BODY: LIVE INCREMENTAL DIAGNOSTIC WORKSPACE-->
+    <!-- Bi-Directional: Bound to [attr.dir]="ai.config().language === 'ar' ? 'rtl' : 'ltr'" -->
+    <!-- ============================================== -->
+    <div
+      #modalBodyScroll
+      [attr.dir]="ai.config().language === 'ar' ? 'rtl' : 'ltr'"
+      class="modal-body-scroll custom-scrollbar"
+    >
+
+      <!-- ERROR STATE -->
+      @if (ai.error(); as err) {
+        <div class="error-banner badge-severity-error">
+          <div class="error-title-row">
+            <mat-icon class="error-icon">error_outline</mat-icon>
+            <span>{{ ai.config().language === 'ar' ? 'محرك التشخيص غير متصل / غير متاح' : 'Diagnostic Engine Offline / Unreachable' }}</span>
+          </div>
+          <p class="error-desc">{{ err }}</p>
+          <div class="error-actions-row">
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              (click)="reAnalyze()"
+              class="retry-btn shadow-xs"
+            >
+              {{ ai.config().language === 'ar' ? 'إعادة المحاولة' : 'Retry' }}
+            </button>
+            <button
+              mat-button
+              type="button"
+              (click)="ai.openSettings()"
+              class="settings-btn shadow-xs"
+            >
+              {{ i18n.t('aiSettingsTitle') }}
+            </button>
+          </div>
+        </div>
+      }
+
+      <!-- STRUCTURED 3-PART DIAGNOSTIC WORKSPACE (Problem -> Why It Happened -> How to Fix) -->
+      @if (ai.currentDiagnosis(); as diag) {
+
+        <!-- COMPACT METADATA BAR: CLASSIFICATION & ORIGIN -->
+        <div class="diag-block">
+          <div class="classification-box">
+            <span class="block-label">Type:</span>
+            @if (diag.type === 'CODE') {
+              <span class="code-badge">
+                <span class="badge-dot code-dot"></span>
+                <span>{{ i18n.t('codeIssue') }}</span>
+              </span>
+            } @else {
+              <span class="server-badge">
+                <span class="badge-dot server-dot"></span>
+                <span>{{ i18n.t('serverConfig') }}</span>
+              </span>
+            }
+          </div>
+
+          <div class="origin-box">
+            <span class="block-label">Origin:</span>
+            <code dir="ltr" class="origin-code">
+              {{ diag.origin }}
+            </code>
+            @if (diag.isLiveStreaming && diag.activeSection === 'origin') {
+              <span class="pulse-caret">▍</span>
+            }
+          </div>
+        </div>
+
+        <!-- PART 1: PROBLEM (المشكلة) -->
+        <div class="diag-block-col">
+          <div class="block-header-line">
+            <h4 class="block-heading">
+              <span class="part-index-badge part-problem">1</span>
+              <span>{{ ai.config().language === 'ar' ? 'المشكلة' : i18n.t('diagProblemTitle') }}</span>
+            </h4>
+            <span class="heading-sublabel">{{ ai.config().language === 'ar' ? 'ماذا فشل وأين' : i18n.t('diagProblemSub') }}</span>
+          </div>
+
+          <p class="diag-body-text">
+            <span [innerHTML]="highlightTokens(getProblemSummary(diag))"></span>
+            @if (diag.isLiveStreaming && diag.activeSection === 'problem') {
+              <span class="pulse-caret-strong">▍</span>
+            }
+          </p>
+        </div>
+
+        <!-- PART 2: WHY IT HAPPENED (السبب) -->
+        <div class="diag-block-col">
+          <div class="block-header-line">
+            <h4 class="block-heading">
+              <span class="part-index-badge part-why">2</span>
+              <span>{{ ai.config().language === 'ar' ? 'السبب' : i18n.t('diagWhyTitle') }}</span>
+            </h4>
+            <span class="heading-sublabel">{{ ai.config().language === 'ar' ? 'السبب الجذري المباشر' : i18n.t('diagWhySub') }}</span>
+          </div>
+
+          <p class="root-cause-text">
+            <span [innerHTML]="highlightTokens(diag.rootCause)"></span>
+            @if (diag.isLiveStreaming && (diag.activeSection === 'why' || diag.activeSection === 'root_cause' || diag.activeSection === 'verdict' || diag.activeSection === 'type')) {
+              <span class="pulse-caret-strong">▍</span>
+            }
+          </p>
+        </div>
+
+        <!-- PART 3: HOW TO FIX (الحل) -->
+        <div class="diag-block-col">
+          <div class="block-header-line">
+            <h4 class="block-heading">
+              <span class="part-index-badge part-fix">3</span>
+              <span>{{ ai.config().language === 'ar' ? 'الحل' : i18n.t('diagHowToFixTitle') }}</span>
+            </h4>
+            <span class="steps-count-label">
+              {{ diag.steps.length }} {{ ai.config().language === 'ar' ? 'خطوات' : 'actionable steps' }}
+            </span>
+          </div>
+
+          <div class="steps-list">
+            @for (step of diag.steps; track $index; let last = $last) {
+              <div class="step-item">
+                <span class="step-num-circle">
+                  {{ $index + 1 }}
+                </span>
+                <span class="step-text">
+                  <span [innerHTML]="highlightTokens(step)"></span>
+                  @if (last && diag.isLiveStreaming && (diag.activeSection === 'how_to_fix' || diag.activeSection === 'steps' || diag.activeSection === 'analysis')) {
+                    <span class="pulse-caret-strong">▍</span>
+                  }
+                </span>
+              </div>
+            }
+          </div>
+
+          @if (diag.fixCode) {
+            <div class="patch-block patch-inline">
+              <div class="patch-header">
+                <div class="patch-title-group">
+                  <span class="heading-dot green-dot"></span>
+                  <span class="patch-title">
+                    Code Patch
+                  </span>
+                </div>
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="button"
+                  (click)="copyFixCode(diag)"
+                  class="copy-patch-btn"
+                  matTooltip="Copy code fix"
+                >
+                  @if (copiedFix()) {
+                    <span>✓ Copied</span>
+                  } @else {
+                    <mat-icon class="copy-icon">content_copy</mat-icon>
+                    <span>Copy Code</span>
+                  }
+                </button>
+              </div>
+              <div class="patch-pre-wrap">
+                <pre dir="ltr" class="patch-pre"><code>{{ diag.fixCode }}</code>@if (diag.isLiveStreaming && diag.activeSection === 'fix') {<span class="pulse-caret">▍</span>}</pre>
+              </div>
+            </div>
+          }
+        </div>
+
+        <!-- ============================================== -->
+        <!-- MULTI-CHANNEL RESPONSE & EXPORT ACTION STRIP   -->
+        <!-- ============================================== -->
+        @if (ai.currentDiagnosis() && !ai.currentDiagnosis()?.isLiveStreaming) {
+          <div class="channel-action-strip shadow-xs">
+            <div class="channel-action-left">
+              <span class="action-strip-label">
+                <mat-icon class="action-strip-icon">send_to_mobile</mat-icon>
+                <span>{{ i18n.t('responseDrafterTitle') }}:</span>
+              </span>
+
+              <mat-form-field appearance="outline" class="channel-select-field" subscriptSizing="dynamic">
+                <mat-select
+                  [value]="selectedChannel()"
+                  (selectionChange)="selectedChannel.set($event.value)"
+                  panelClass="channel-select-panel"
+                >
+                  <mat-select-trigger>
+                    <div class="channel-opt-item">
+                      <mat-icon class="opt-icon">{{ selectedChannelOption().icon }}</mat-icon>
+                      <span>{{ selectedChannelOption().label }}</span>
+                    </div>
+                  </mat-select-trigger>
+                  @for (opt of channelOptions(); track opt.id) {
+                    <mat-option [value]="opt.id">
+                      <div class="channel-opt-item">
+                        <mat-icon class="opt-icon">{{ opt.icon }}</mat-icon>
+                        <span>{{ opt.label }}</span>
+                      </div>
+                    </mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="generateReply()"
+                [disabled]="ai.isStreaming()"
+                class="generate-reply-btn btn-tactile"
+                matTooltip="Generate drafted message formatted for this channel"
+              >
+                <mat-icon class="btn-sparkle-icon">auto_awesome</mat-icon>
+                <span>{{ i18n.t('generateReply') }}</span>
+              </button>
+            </div>
+
+            <div class="channel-action-right">
+              <button
+                mat-button
+                [matMenuTriggerFor]="exportMenu"
+                class="export-menu-btn btn-tactile"
+                matTooltip="Export report or snapshot bundle"
+              >
+                <mat-icon class="export-icon">download</mat-icon>
+                <span>{{ i18n.t('exportAction') }}</span>
+                <mat-icon iconPositionEnd class="dropdown-chevron">expand_more</mat-icon>
+              </button>
+
+              <mat-menu #exportMenu="matMenu" class="export-menu-panel shadow-modal">
+                <button mat-menu-item (click)="exportMarkdownReport()">
+                  <mat-icon>description</mat-icon>
+                  <span>{{ i18n.t('exportMarkdownReport') }}</span>
+                </button>
+                <button mat-menu-item (click)="exportTraceSnapshot()">
+                  <mat-icon>data_object</mat-icon>
+                  <span>{{ i18n.t('exportTraceSnapshot') }}</span>
+                </button>
+              </mat-menu>
+            </div>
+          </div>
+        }
+
+        <!-- ============================================== -->
+        <!-- LIVE STREAMING / GENERATED CHANNEL DRAFT CARD  -->
+        <!-- ============================================== -->
+        @if (ai.activeChannelDraft(); as draft) {
+          <div class="channel-draft-card shadow-xs">
+            <div class="draft-card-header">
+              <div class="draft-badge-wrap">
+                <span class="draft-channel-pill shadow-xs">
+                  <mat-icon class="draft-pill-icon">forum</mat-icon>
+                  <span>{{ draft.badge }}</span>
+                </span>
+                <span class="draft-timestamp tabular-nums monospace">
+                  {{ draft.timestamp | date:'HH:mm:ss' }}
+                </span>
+              </div>
+
+              <div class="draft-header-actions">
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="button"
+                  (click)="copyDraft(draft)"
+                  [disabled]="draft.isStreaming || !draft.content"
+                  class="copy-draft-btn btn-tactile shadow-xs"
+                  matTooltip="Copy formatted draft to clipboard"
+                >
+                  @if (copiedDraft()) {
+                    <span>✓ Copied</span>
+                  } @else {
+                    <mat-icon class="copy-icon">content_copy</mat-icon>
+                    <span>Copy</span>
+                  }
+                </button>
+
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="ai.clearChannelDraft()"
+                  class="clear-draft-btn btn-tactile"
+                  matTooltip="Close draft"
+                >
+                  <mat-icon>close</mat-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="draft-card-body custom-scrollbar">
+              @if (draft.content) {
+                <div class="draft-prose" [innerHTML]="formatChatMessage(draft.content)"></div>
+              }
+              @if (draft.isStreaming) {
+                <span class="pulse-caret-strong">▍</span>
+              }
+            </div>
+          </div>
+        }
+
+        <!-- ============================================== -->
+        <!-- MULTI-TURN INVESTIGATION DISCUSSION THREAD     -->
+        <!-- ============================================== -->
+        @if (ai.chatMessages().length > 0) {
+          <div class="follow-up-thread-section">
+            <div class="follow-up-divider">
+              <span class="divider-line"></span>
+              <span class="divider-badge shadow-xs">
+                <mat-icon class="divider-icon">forum</mat-icon>
+                <span>{{ i18n.t('followUpThreadTitle') }}</span>
+              </span>
+              <span class="divider-line"></span>
+            </div>
+
+            <div class="chat-thread-list">
+              @for (msg of ai.chatMessages(); track msg.id) {
+                <div
+                  class="chat-bubble-row"
+                  [class.user-row]="msg.role === 'user'"
+                  [class.assistant-row]="msg.role === 'assistant'"
+                >
+                  <div
+                    class="chat-bubble shadow-xs"
+                    [class.user-bubble]="msg.role === 'user'"
+                    [class.assistant-bubble]="msg.role === 'assistant'"
+                  >
+                    <div class="bubble-header">
+                      <div class="bubble-author">
+                        @if (msg.role === 'user') {
+                          <mat-icon class="bubble-icon">person</mat-icon>
+                          <span class="bubble-name">{{ i18n.t('youLabel') }}</span>
+                        } @else {
+                          <mat-icon class="bubble-icon ai-icon">auto_awesome</mat-icon>
+                          <span class="bubble-name">{{ ai.activeModelName() }}</span>
+                        }
+                      </div>
+
+                      <div class="bubble-meta">
+                        <span class="bubble-time tabular-nums monospace">
+                          {{ msg.timestamp | date:'HH:mm:ss' }}
+                        </span>
+                        @if (msg.role === 'assistant' && msg.content && !msg.isStreaming) {
+                          <button
+                            type="button"
+                            (click)="copyChatMessage(msg)"
+                            class="copy-msg-btn btn-tactile"
+                            [matTooltip]="copiedChatMessageId() === msg.id ? 'Copied' : 'Copy answer'"
+                          >
+                            @if (copiedChatMessageId() === msg.id) {
+                              <span class="check-success">✓</span>
+                            } @else {
+                              <mat-icon class="copy-icon-sm">content_copy</mat-icon>
+                            }
+                          </button>
+                        }
+                      </div>
+                    </div>
+
+                    <div class="bubble-body">
+                      @if (msg.content) {
+                        <div class="bubble-prose" [innerHTML]="formatChatMessage(msg.content)"></div>
+                      }
+                      @if (msg.isStreaming) {
+                        <span class="pulse-caret-strong">▍</span>
+                      }
+                    </div>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        }
+
+      }
+
+    </div>
+
+    <!-- ============================================== -->
+    <!-- STICKY FOLLOW-UP INPUT & QUICK SUGGESTION CHIPS-->
+    <!-- ============================================== -->
+    <div
+      [attr.dir]="ai.config().language === 'ar' ? 'rtl' : 'ltr'"
+      class="follow-up-bar-dock"
+    >
+      <!-- Quick Follow-Up Suggestion Chips -->
+      @if (!ai.isStreaming() && ai.currentDiagnosis()) {
+        <div class="quick-chips-strip custom-scrollbar">
+          <span class="quick-chips-label">{{ i18n.t('quickPromptsTitle') }}:</span>
+          <div class="quick-chips-wrap">
+            @for (chip of quickFollowUpChips(); track chip.prompt) {
+              <button
+                type="button"
+                (click)="askQuickQuestion(chip.prompt)"
+                class="quick-chip-btn btn-tactile shadow-xs"
+                [matTooltip]="chip.prompt"
+              >
+                <mat-icon class="quick-chip-icon">{{ chip.icon }}</mat-icon>
+                <span>{{ chip.label }}</span>
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      <!-- Follow-Up Input Row with Send and Reset Actions -->
+      <div class="follow-up-input-row">
+        <div class="input-field-wrap shadow-input">
+          <mat-icon class="input-search-icon">chat_bubble_outline</mat-icon>
+          <input
+            type="text"
+            [placeholder]="i18n.t('followUpPlaceholder')"
+            [value]="followUpInput()"
+            (input)="followUpInput.set($any($event.target).value)"
+            (keydown)="handleInputKeydown($event)"
+            [disabled]="ai.isStreaming()"
+            class="follow-up-input"
+          />
+          @if (ai.chatMessages().length > 0) {
+            <button
+              type="button"
+              (click)="resetInvestigation()"
+              class="reset-chat-btn btn-tactile"
+              matTooltip="Reset follow-up conversation"
+            >
+              <mat-icon class="reset-icon">restart_alt</mat-icon>
+              <span>{{ i18n.t('resetChat') }}</span>
+            </button>
+          }
+        </div>
+
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          (click)="sendFollowUp()"
+          [disabled]="ai.isStreaming() || !followUpInput().trim()"
+          class="send-followup-btn btn-tactile shadow-xs"
+          matTooltip="Send question (Enter)"
+        >
+          <mat-icon class="send-icon">send</mat-icon>
+          <span class="send-label">{{ i18n.t('send') }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ============================================== -->
+    <!-- STICKY MODAL FOOTER                            -->
+    <!-- ============================================== -->
+    <div class="modal-footer-strip">
+      <div class="footer-engine-info">
+        <span class="engine-dot" [class.connected]="ai.connectionStatus() === 'connected'" [class.disconnected]="ai.connectionStatus() === 'disconnected'"></span>
+        <span>Engine: {{ ai.activeModelName() }}</span>
+      </div>
+
+      <div class="footer-actions">
+        @if (ai.currentDiagnosis(); as diag) {
+          <!-- Conditional Generate Prompt Action Button -->
+          <div class="prompt-action-wrap">
+            <button
+              mat-button
+              type="button"
+              (click)="generatePrompt(diag)"
+              [disabled]="!isCodeIssue()"
+              [class.disabled-btn]="!isCodeIssue()"
+              [matTooltip]="!isCodeIssue() ? i18n.t('availableOnlyForCode') : 'Generate an AI coding prompt to fix this issue in your code'"
+              class="generate-prompt-btn btn-tactile shadow-xs"
+            >
+              @if (copiedPrompt()) {
+                <span class="copied-prompt-text">✓ {{ i18n.t('promptCopied') }}</span>
+              } @else {
+                <mat-icon class="prompt-icon">code</mat-icon>
+                <span>{{ i18n.t('generatePrompt') }}</span>
+              }
+            </button>
+            @if (!isCodeIssue()) {
+              <span class="code-only-hint">
+                ({{ i18n.t('availableOnlyForCode') }})
+              </span>
+            }
+          </div>
+
+          <button
+            mat-button
+            type="button"
+            (click)="copyFullReport(diag)"
+            class="copy-report-btn btn-tactile shadow-xs"
+          >
+            {{ copiedAll() ? '✓ Copied All' : 'Copy Full Report' }}
+          </button>
+        }
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          (click)="close()"
+          class="done-btn btn-tactile shadow-xs"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ============================================== -->
+<!-- SECONDARY MODAL: AI CODING PROMPT OVERLAY      -->
+<!-- Opened on top of the opened AI Diagnosis Modal (z-[60]) -->
+<!-- Compact Height (max-h-[48vh]), Wider (max-w-4xl) -->
+<!-- ============================================== -->
+@if (isPromptModalOpen()) {
+  <div
+    class="secondary-backdrop-overlay animate-apple-backdrop z-[60]"
+    (click)="closePromptModal()"
+  >
+    <div
+      class="secondary-modal-window shadow-modal animate-apple-modal"
+      (click)="$event.stopPropagation()"
+    >
+      <!-- Secondary Modal Header -->
+      <div class="secondary-header-strip">
+        <div class="secondary-title-group">
+          <div class="secondary-icon-badge shadow-xs">
+            <mat-icon class="secondary-icon">code</mat-icon>
+          </div>
+          <div>
+            <div class="title-with-badge">
+              <h3 class="secondary-title-text">
+                {{ i18n.t('codeFixPromptTitle') }}
+              </h3>
+              <span class="code-only-badge">
+                Code-Only Fix
+              </span>
+            </div>
+            <p class="secondary-subtitle">
+              {{ i18n.t('codeFixPromptSubtitle') }}
+            </p>
+          </div>
+        </div>
+
+        <div class="secondary-header-actions">
+          <!-- Copy Button in header -->
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            (click)="copyGeneratedPrompt()"
+            class="header-copy-btn btn-tactile shadow-xs"
+            matTooltip="Copy prompt to clipboard"
+          >
+            @if (copiedPrompt()) {
+              <span>✓ {{ i18n.t('promptCopied') }}</span>
+            } @else {
+              <mat-icon class="copy-icon">content_copy</mat-icon>
+              <span>{{ i18n.t('copyFix') }}</span>
+            }
+          </button>
+
+          <!-- Close Icon with ESC keycap -->
+          <button
+            mat-icon-button
+            type="button"
+            (click)="closePromptModal()"
+            class="secondary-close-btn btn-tactile"
+            matTooltip="Close prompt modal (Esc)"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+      </div>
+
+      <!-- Context Info Banner -->
+      <div class="secondary-context-banner">
+        <div class="secondary-context-left">
+          <span class="target-dot"></span>
+          <span>Target: <strong class="target-bold">{{ ai.currentDiagnosis()?.failingService }}</strong></span>
+          <span>·</span>
+          <span class="target-origin">{{ ai.currentDiagnosis()?.origin }}</span>
+        </div>
+        <span class="constraint-badge">
+          Zero Server/Infra Mod Constraint
+        </span>
+      </div>
+
+      <!-- Modal Body: Prompt Content -->
+      <div class="secondary-body custom-scrollbar">
+        <div class="prompt-text-card shadow-xs">
+          <pre dir="ltr" class="prompt-pre"><code>{{ generatedPromptText() }}</code></pre>
+        </div>
+      </div>
+
+      <!-- Secondary Modal Footer -->
+      <div class="secondary-footer">
+        <span class="footer-hint">Paste into Cursor, Claude, ChatGPT, or Antigravity</span>
+        <div class="secondary-footer-actions">
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            (click)="copyGeneratedPrompt()"
+            class="footer-copy-btn btn-tactile shadow-xs"
+          >
+            @if (copiedPrompt()) {
+              <span>✓ {{ i18n.t('promptCopied') }}</span>
+            } @else {
+              <mat-icon class="copy-icon">content_copy</mat-icon>
+              <span>{{ i18n.t('copyFix') }}</span>
+            }
+          </button>
+          <button
+            mat-button
+            type="button"
+            (click)="closePromptModal()"
+            class="secondary-footer-close-btn btn-tactile shadow-xs"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+}
