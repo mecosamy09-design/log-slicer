@@ -104,6 +104,7 @@
             (click)="close()"
             class="modal-close-icon-btn btn-tactile"
             matTooltip="Close (Esc)"
+            aria-label="Close diagnosis modal"
           >
             <mat-icon>close</mat-icon>
           </button>
@@ -374,7 +375,6 @@
           <div class="channel-action-strip shadow-xs">
             <div class="channel-action-left">
               <span class="action-strip-label">
-                <mat-icon class="action-strip-icon">send_to_mobile</mat-icon>
                 <span>{{ i18n.t('responseDrafterTitle') }}:</span>
               </span>
 
@@ -402,21 +402,21 @@
               </mat-form-field>
 
               <button
-                mat-stroked-button
+                mat-flat-button
+                color="primary"
                 type="button"
                 (click)="generateReply()"
                 [disabled]="ai.isStreaming()"
                 class="generate-reply-btn btn-tactile"
                 matTooltip="Generate drafted message formatted for this channel"
               >
-                <mat-icon class="btn-sparkle-icon">auto_awesome</mat-icon>
                 <span>{{ i18n.t('generateReply') }}</span>
               </button>
             </div>
 
             <div class="channel-action-right">
               <button
-                mat-button
+                mat-stroked-button
                 [matMenuTriggerFor]="exportMenu"
                 class="export-menu-btn btn-tactile"
                 matTooltip="Export report or snapshot bundle"
@@ -762,6 +762,7 @@
             (click)="closePromptModal()"
             class="secondary-close-btn btn-tactile"
             matTooltip="Close prompt modal (Esc)"
+            aria-label="Close code prompt modal"
           >
             <mat-icon>close</mat-icon>
           </button>

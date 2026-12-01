@@ -648,7 +648,7 @@
                 </div>
               } @else {
                 <div class="material-table-scroll-container">
-                  <table mat-table [dataSource]="gridRowData()" class="mat-log-table">
+                  <table mat-table [dataSource]="pagedGridRowData()" class="mat-log-table">
                     <!-- Line Number -->
                     <ng-container matColumnDef="lineNumber">
                       <th mat-header-cell *matHeaderCellDef class="col-line">Line</th>
@@ -811,17 +811,54 @@
                             </div>
                           }
                         } @else {
-                          <span
+                          <div
+                            class="row-message-content"
                             [id]="'row-line-' + row.lineNumber"
-                            [class.text-root-cause]="row.isRootCause"
-                            [class.text-cascading]="row.isCascadingError"
-                            [class.text-semantic-error]="
-                              row.level === 'ERROR' || row.level === 'FATAL'
-                            "
-                            class="log-message-span font-mono"
+                            [class.is-expanded]="isRowExpanded(row)"
                           >
-                            {{ row.message }}
-                          </span>
+                            <div class="row-message-line">
+                              <span
+                                [class.text-root-cause]="row.isRootCause"
+                                [class.text-cascading]="row.isCascadingError"
+                                [class.text-semantic-error]="
+                                  row.level === 'ERROR' || row.level === 'FATAL'
+                                "
+                                [class.is-collapsed]="
+                                  row.hasExpandableContent && !isRowExpanded(row)
+                                "
+                                [title]="row.hasExpandableContent ? row.message : ''"
+                                class="log-message-span log-message-text font-mono"
+                              >
+                                {{
+                                  row.hasExpandableContent && !isRowExpanded(row)
+                                    ? row.messagePreview
+                                    : row.message
+                                }}
+                              </span>
+                              @if (row.hasExpandableContent) {
+                                <button
+                                  type="button"
+                                  class="row-expand-btn btn-tactile"
+                                  [class.open]="isRowExpanded(row)"
+                                  [attr.aria-expanded]="isRowExpanded(row)"
+                                  (click)="toggleRowExpanded(row, $event)"
+                                >
+                                  <mat-icon class="row-expand-icon">expand_more</mat-icon>
+                                  <span>{{ isRowExpanded(row) ? 'Collapse' : 'Expand' }}</span>
+                                  @if (!isRowExpanded(row) && row.stackLines.length > 0) {
+                                    <span class="row-expand-count"
+                                      >+{{ row.stackLines.length }}</span
+                                    >
+                                  }
+                                </button>
+                              }
+                            </div>
+                            @if (isRowExpanded(row) && row.stackLines.length > 0) {
+                              <pre class="row-stack-trace font-mono">{{
+                                row.stackLines.join('\n')
+                              }}</pre>
+                            }
+                          </div>
                         }
                       </td>
                     </ng-container>
@@ -853,6 +890,70 @@
                     ></tr>
                   </table>
                 </div>
+
+                @if (gridRowData().length > 0) {
+                  <div class="timeline-pagination">
+                    <div class="tl-page-meta">
+                      <label class="tl-page-size">
+                        <span>Rows per page</span>
+                        <select
+                          class="tl-page-size-select font-mono tabular-nums"
+                          [value]="pageSize()"
+                          (change)="onPageSizeChange($event)"
+                          aria-label="Timeline rows per page"
+                        >
+                          @for (size of pageSizeOptions; track size) {
+                            <option [value]="size">{{ size }}</option>
+                          }
+                        </select>
+                      </label>
+                      <span class="tl-page-info font-mono tabular-nums">
+                        Showing {{ gridRangeStart() }}–{{ gridRangeEnd() }} of
+                        {{ gridRowData().length }} log events
+                      </span>
+                    </div>
+
+                    <div class="tl-page-controls">
+                      <button
+                        type="button"
+                        class="tl-page-nav btn-tactile"
+                        [disabled]="pageIndex() === 0"
+                        (click)="prevGridPage()"
+                        aria-label="Previous page"
+                      >
+                        <mat-icon>chevron_left</mat-icon>
+                        <span>Prev</span>
+                      </button>
+
+                      @for (p of gridPageNumbers(); track p) {
+                        @if (p === 'ellipsis') {
+                          <span class="tl-page-ellipsis">…</span>
+                        } @else {
+                          <button
+                            type="button"
+                            class="tl-page-pill btn-tactile tabular-nums font-mono"
+                            [class.active]="pageIndex() === p"
+                            (click)="goToGridPage(p)"
+                            [attr.aria-label]="'Page ' + (p + 1)"
+                          >
+                            {{ p + 1 }}
+                          </button>
+                        }
+                      }
+
+                      <button
+                        type="button"
+                        class="tl-page-nav btn-tactile"
+                        [disabled]="pageIndex() >= totalGridPages() - 1"
+                        (click)="nextGridPage()"
+                        aria-label="Next page"
+                      >
+                        <span>Next</span>
+                        <mat-icon>chevron_right</mat-icon>
+                      </button>
+                    </div>
+                  </div>
+                }
               }
             </div>
           }

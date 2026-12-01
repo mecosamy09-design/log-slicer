@@ -43,6 +43,9 @@ import { sortNewestFirst } from '../../utils/live-stream-order';
 export type SeverityFilterType =
   'anomalies_only' | 'all' | 'errors_only' | 'warnings_only' | 'infos_only' | 'latency_only';
 
+const LONG_MESSAGE_CHARS = 140;
+const MESSAGE_PREVIEW_CHARS = 160;
+
 export interface LogGridRow {
   stepIndex: number;
   id: string;
@@ -52,6 +55,9 @@ export interface LogGridRow {
   level: string;
   service: string;
   message: string;
+  messagePreview: string;
+  hasExpandableContent: boolean;
+  stackLines: string[];
   deltaMs: number;
   relativePercent: number;
   offsetPercent: number;
@@ -160,6 +166,24 @@ export class TraceExplorerComponent {
     'message',
     'inspectAction',
   ];
+
+  // Timeline All Logs table pagination
+  readonly pageSizeOptions = [10, 25, 50];
+  readonly pageSize = signal(10);
+  readonly pageIndex = signal(0);
+  readonly totalGridPages = computed(() =>
+    Math.max(1, Math.ceil(this.gridRowData().length / this.pageSize())),
+  );
+  readonly pagedGridRowData = computed<LogGridRow[]>(() => {
+    const start = this.pageIndex() * this.pageSize();
+    return this.gridRowData().slice(start, start + this.pageSize());
+  });
+  readonly gridRangeStart = computed(() =>
+    this.gridRowData().length === 0 ? 0 : this.pageIndex() * this.pageSize() + 1,
+  );
+  readonly gridRangeEnd = computed(() =>
+    Math.min(this.pageIndex() * this.pageSize() + this.pageSize(), this.gridRowData().length),
+  );
 
   /** Progressive disclosure: metric summary cards are visible on entry; can be collapsed via the controls bar */
   readonly showMetricFilters = signal(true);
@@ -270,6 +294,22 @@ export class TraceExplorerComponent {
         messageText = step.foldedSignature || step.entry.message;
       }
 
+      const rawLines = step.entry.rawLines ?? [];
+      const stackLines =
+        rawLines.length > 1 ? rawLines.slice(1).filter((line) => line.trim().length > 0) : [];
+      const isErrorRow =
+        step.entry.level === 'ERROR' ||
+        step.entry.level === 'FATAL' ||
+        !!step.isRootCause ||
+        !!step.isCascadingError;
+      const isLongMessage =
+        messageText.length > LONG_MESSAGE_CHARS || messageText.split('\n').length > 2;
+      const compactText = messageText.replace(/\s+/g, ' ').trim();
+      const hasExpandableContent =
+        !step.isRepetitiveBurst &&
+        !step.isFoldedGroup &&
+        (isErrorRow || stackLines.length > 0 || isLongMessage);
+
       return {
         stepIndex: step.index,
         id: step.entry.id,
@@ -279,6 +319,12 @@ export class TraceExplorerComponent {
         level: levelLabel,
         service: step.entry.service,
         message: messageText,
+        messagePreview:
+          compactText.length > MESSAGE_PREVIEW_CHARS
+            ? `${compactText.slice(0, MESSAGE_PREVIEW_CHARS - 3).trimEnd()}…`
+            : compactText,
+        hasExpandableContent,
+        stackLines,
         deltaMs: step.deltaMs,
         relativePercent: step.relativePercent,
         offsetPercent: step.offsetPercent,
@@ -358,10 +404,75 @@ export class TraceExplorerComponent {
         this.waterfallScrollViewport?.checkViewportSize();
       }, 280);
     });
+
+    // Reset All Logs pagination + collapsed rows whenever filters, search, or stream batches change
+    effect(() => {
+      this.gridRowData();
+      this.analyzer.filterQuery();
+      this.analyzer.selectedFileFilter();
+      this.analyzer.streamBatchId();
+      this.activeTab();
+      this.pageIndex.set(0);
+      this.expandedEntryIds.set(new Set());
+    });
   }
 
   toggleMetricFilters(): void {
     this.showMetricFilters.update((v) => !v);
+  }
+
+  // Timeline table pagination
+  onPageSizeChange(event: Event): void {
+    const value = Number((event.target as HTMLSelectElement).value);
+    if (this.pageSizeOptions.includes(value)) {
+      this.pageSize.set(value);
+      this.pageIndex.set(0);
+    }
+  }
+
+  goToGridPage(index: number): void {
+    this.pageIndex.set(Math.min(Math.max(index, 0), this.totalGridPages() - 1));
+  }
+
+  prevGridPage(): void {
+    this.pageIndex.update((index) => Math.max(0, index - 1));
+  }
+
+  nextGridPage(): void {
+    this.pageIndex.update((index) => Math.min(this.totalGridPages() - 1, index + 1));
+  }
+
+  /** Windowed page pills: [1, …, 4, 5, 6, …, 12] */
+  gridPageNumbers(): (number | 'ellipsis')[] {
+    const total = this.totalGridPages();
+    const current = this.pageIndex();
+    if (total <= 7) {
+      return Array.from({ length: total }, (_, index) => index);
+    }
+    const pages: (number | 'ellipsis')[] = [0];
+    const lo = Math.max(1, current - 1);
+    const hi = Math.min(total - 2, current + 1);
+    if (lo > 1) pages.push('ellipsis');
+    for (let index = lo; index <= hi; index++) pages.push(index);
+    if (hi < total - 2) pages.push('ellipsis');
+    pages.push(total - 1);
+    return pages;
+  }
+
+  // Per-row expand/collapse for long messages & stack traces
+  isRowExpanded(row: LogGridRow): boolean {
+    return this.expandedEntryIds().has(row.id);
+  }
+
+  toggleRowExpanded(row: LogGridRow, event?: Event): void {
+    event?.stopPropagation();
+    const next = new Set(this.expandedEntryIds());
+    if (next.has(row.id)) {
+      next.delete(row.id);
+    } else {
+      next.add(row.id);
+    }
+    this.expandedEntryIds.set(next);
   }
 
   // Keyboard Shortcuts: '↑' / '↓' to glide, 'D' to diagnose, '/' to search, 'Esc' to close/collapse
