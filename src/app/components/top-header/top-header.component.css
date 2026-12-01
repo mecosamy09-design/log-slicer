@@ -1877,3 +1877,10 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* Settings page: keep the header focused and hide workspace utility bars */
+.top-header-root.is-settings-view .scoped-bar-shell,
+.top-header-root.is-settings-view .summary-strip,
+.top-header-root.is-settings-view app-live-stream-bar {
+  display: none !important;
+}

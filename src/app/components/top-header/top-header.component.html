@@ -1,4 +1,7 @@
-<header class="top-header-root">
+<header
+  class="top-header-root"
+  [class.is-settings-view]="analyzer.activeView() === 'settings'"
+>
   <!-- 1. Primary App Bar (52px fixed height, seamless shell) -->
   <mat-toolbar class="top-app-bar">
     <!-- Leading Controls: Sidebar Toggle, Brand, View Switcher & Loaded Source -->

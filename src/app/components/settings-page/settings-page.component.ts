@@ -5,12 +5,17 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDividerModule } from '@angular/material/divider';
-import { MatChipsModule } from '@angular/material/chips';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
 import { LogAnalyzerService } from '../../services/log-analyzer.service';
 import { AiExplainerService, AiProvider } from '../../services/ai-explainer.service';
 import { ThemeService, AppTheme } from '../../services/theme.service';
 import { I18nService, AppLang } from '../../services/i18n.service';
 import { LogPersistenceService } from '../../services/log-persistence.service';
+import { LiveLogStreamService } from '../../services/live-log-stream.service';
+import { CriticalIssuesRadarService } from '../../services/critical-issues-radar.service';
+import { LiveStreamTransport } from '../../models/critical-issue.model';
 
 @Component({
   selector: 'app-settings-page',
@@ -22,7 +27,9 @@ import { LogPersistenceService } from '../../services/log-persistence.service';
     MatIconModule,
     MatTooltipModule,
     MatDividerModule,
-    MatChipsModule,
+    MatSlideToggleModule,
+    MatFormFieldModule,
+    MatSelectModule,
   ],
   templateUrl: './settings-page.component.html',
   styleUrls: ['./settings-page.component.css'],
@@ -34,11 +41,17 @@ export class SettingsPageComponent {
   readonly theme = inject(ThemeService);
   readonly i18n = inject(I18nService);
   readonly persistence = inject(LogPersistenceService);
+  readonly live = inject(LiveLogStreamService);
+  readonly radar = inject(CriticalIssuesRadarService);
 
   readonly showGeminiKey = signal<boolean>(false);
   readonly showOpenAiKey = signal<boolean>(false);
   readonly newCustomRegex = signal<string>('');
   readonly clearConfirm = signal<boolean>(false);
+  readonly streamUrlDraft = signal<string>(this.live.defaultEndpointUrl());
+  readonly streamTransportDraft = signal<LiveStreamTransport>(this.live.defaultTransport());
+  readonly streamDefaultsSaved = signal<boolean>(false);
+  readonly issuesClearConfirm = signal<boolean>(false);
 
   // Navigation
   goBack(): void {
@@ -141,6 +154,48 @@ export class SettingsPageComponent {
 
   removeCustomRegex(pattern: string): void {
     this.analyzer.removeCustomIgnore(pattern);
+  }
+
+  // Live stream defaults
+  setStreamTransport(transport: LiveStreamTransport): void {
+    this.streamTransportDraft.set(transport);
+  }
+
+  saveStreamDefaults(): void {
+    this.live.setDefaultEndpointUrl(this.streamUrlDraft());
+    this.live.setDefaultTransport(this.streamTransportDraft());
+    this.flashStreamDefaultsSaved();
+  }
+
+  resetStreamDefaults(): void {
+    this.live.resetLiveDefaults();
+    this.streamUrlDraft.set(this.live.defaultEndpointUrl());
+    this.streamTransportDraft.set(this.live.defaultTransport());
+    this.flashStreamDefaultsSaved();
+  }
+
+  private flashStreamDefaultsSaved(): void {
+    this.streamDefaultsSaved.set(true);
+    setTimeout(() => this.streamDefaultsSaved.set(false), 2000);
+  }
+
+  // Issues file actions
+  exportIssuesJsonl(): void {
+    this.radar.downloadIssuesJsonl();
+  }
+
+  exportIssuesLog(): void {
+    this.radar.downloadIssuesLog();
+  }
+
+  requestClearIssues(): void {
+    if (!this.issuesClearConfirm()) {
+      this.issuesClearConfirm.set(true);
+      setTimeout(() => this.issuesClearConfirm.set(false), 4000);
+      return;
+    }
+    this.radar.clearAll();
+    this.issuesClearConfirm.set(false);
   }
 
   // Session & Workspace Reset

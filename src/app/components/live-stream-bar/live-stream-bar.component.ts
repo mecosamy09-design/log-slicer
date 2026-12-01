@@ -15,7 +15,14 @@ import { I18nService } from '../../services/i18n.service';
 @Component({
   selector: 'app-live-stream-bar',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, MatButtonModule, MatIconModule, MatTooltipModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    ScrollingModule,
+    MatButtonModule,
+    MatIconModule,
+    MatTooltipModule,
+  ],
   templateUrl: './live-stream-bar.component.html',
   styleUrl: './live-stream-bar.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -27,13 +34,15 @@ export class LiveStreamBarComponent {
   readonly i18n = inject(I18nService);
 
   readonly expanded = signal(false);
-  readonly urlDraft = signal('');
-  readonly transportDraft = signal<LiveStreamTransport>('auto');
+  readonly urlDraft = signal(this.live.defaultEndpointUrl());
+  readonly transportDraft = signal<LiveStreamTransport>(this.live.defaultTransport());
 
   toggleExpanded(): void {
-    this.expanded.update((v) => !v);
-    if (!this.urlDraft() && this.live.endpointUrl()) {
-      this.urlDraft.set(this.live.endpointUrl());
+    const opening = !this.expanded();
+    this.expanded.set(opening);
+    if (opening && (this.live.status() === 'disconnected' || this.live.status() === 'error')) {
+      this.urlDraft.set(this.live.defaultEndpointUrl() || this.live.endpointUrl());
+      this.transportDraft.set(this.live.defaultTransport());
     }
   }
 

@@ -1,448 +1,64 @@
 <div class="settings-page-root custom-scrollbar">
-  
-  <!-- 1. Top Navigation & Editorial Breadcrumb Header -->
-  <div class="settings-top-nav">
-    <div class="nav-left">
+  <!-- Page header -->
+  <header class="settings-header">
+    <div class="settings-header-main">
       <button
         mat-button
         type="button"
         (click)="goBack()"
-        class="back-to-logs-btn btn-tactile"
+        class="back-btn btn-tactile"
         matTooltip="Return to the active log view"
       >
         <mat-icon class="back-icon">arrow_back</mat-icon>
         <span>{{ i18n.t('backToLogs') }}</span>
       </button>
 
-      <div class="header-divider-v"></div>
-
-      <div class="header-titles">
+      <div class="title-block">
         <h1 class="page-title">{{ i18n.t('settings') }}</h1>
         <p class="page-subtitle">{{ i18n.t('settingsSubtitle') }}</p>
       </div>
     </div>
 
-    <!-- Quick Status Pill Indicators -->
-    <div class="nav-right">
-      <div class="status-summary-pill shadow-xs">
+    <div class="header-meta">
+      <span class="status-chip">
         <span
-          class="status-indicator-dot"
+          class="status-dot"
           [class.connected]="ai.connectionStatus() === 'connected'"
           [class.checking]="ai.connectionStatus() === 'checking'"
           [class.disconnected]="ai.connectionStatus() === 'disconnected'"
         ></span>
-        <span class="status-summary-text">
-          AI: {{ ai.config().provider === 'gemini' ? 'Gemini' : (ai.config().provider === 'ollama' ? 'Ollama' : 'OpenAI') }}
-          ({{ ai.connectionStatus() === 'connected' ? 'Ready' : (ai.connectionStatus() === 'checking' ? 'Checking...' : 'Offline') }})
+        <span>
+          AI:
+          {{
+            ai.config().provider === 'gemini'
+              ? 'Gemini'
+              : ai.config().provider === 'ollama'
+                ? 'Ollama'
+                : 'OpenAI'
+          }}
+          ·
+          {{
+            ai.connectionStatus() === 'connected'
+              ? 'Ready'
+              : ai.connectionStatus() === 'checking'
+                ? 'Checking'
+                : 'Offline'
+          }}
         </span>
-      </div>
-
-      <div class="status-summary-pill shadow-xs">
-        <mat-icon class="pill-icon">palette</mat-icon>
-        <span class="status-summary-text">{{ theme.theme() === 'dark' ? 'Dark' : 'Light' }}</span>
-      </div>
-
-      <div class="status-summary-pill shadow-xs">
-        <mat-icon class="pill-icon">translate</mat-icon>
-        <span class="status-summary-text">{{ i18n.lang() === 'en' ? 'English (EN)' : 'العربية (AR)' }}</span>
-      </div>
+      </span>
+      <span class="autosave-note">
+        <mat-icon>cloud_done</mat-icon>
+        <span>Changes save automatically</span>
+      </span>
     </div>
-  </div>
+  </header>
 
-  <!-- 2. Settings Content Grid -->
-  <div class="settings-container">
-    
-    <!-- SECTION 1: AI DIAGNOSTIC ENGINE -->
-    <section class="settings-card shadow-card">
-      <div class="card-header">
+  <main class="settings-content">
+    <!-- 1. Appearance & Language -->
+    <section class="settings-card">
+      <div class="card-heading">
         <div class="card-title-group">
-          <div class="card-icon-box bg-ai">
-            <mat-icon class="card-icon color-ai">insights</mat-icon>
-          </div>
-          <div>
-            <h2 class="card-title">{{ i18n.t('aiSettingsTitle') }}</h2>
-            <p class="card-description">{{ i18n.t('aiSettingsSubtitle') }}</p>
-          </div>
-        </div>
-
-        <!-- Live Connection Status Pill & Test Action -->
-        <div class="card-actions-row">
-          <div class="live-status-pill">
-            <span
-              class="status-indicator-dot"
-              [class.connected]="ai.connectionStatus() === 'connected'"
-              [class.checking]="ai.connectionStatus() === 'checking'"
-              [class.disconnected]="ai.connectionStatus() === 'disconnected'"
-            ></span>
-            <span class="status-text">
-              @if (ai.connectionStatus() === 'connected') {
-                {{ i18n.t('connectedStatus') }} ({{ ai.activeModelName() }})
-              } @else if (ai.connectionStatus() === 'checking') {
-                {{ i18n.t('checkingStatus') }}
-              } @else {
-                {{ i18n.t('disconnectedStatus') }}
-              }
-            </span>
-          </div>
-
-          <button
-            mat-stroked-button
-            type="button"
-            (click)="testConnection()"
-            class="test-btn btn-tactile"
-          >
-            <mat-icon>wifi_tethering</mat-icon>
-            <span>{{ i18n.t('testConnection') }}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="card-body">
-        
-        <!-- Connection Error Banner if Unreachable -->
-        @if (ai.connectionError(); as err) {
-          <div class="error-banner">
-            <mat-icon class="banner-icon">error_outline</mat-icon>
-            <span class="banner-text">{{ err }}</span>
-          </div>
-        }
-
-        <!-- Provider Switcher -->
-        <div class="field-row">
-          <label class="field-label">{{ i18n.t('aiProvider') }}</label>
-          <div class="provider-switch-group">
-            <button
-              type="button"
-              (click)="setProvider('gemini')"
-              [class.active]="ai.config().provider === 'gemini'"
-              class="provider-btn btn-tactile"
-            >
-              <mat-icon class="provider-icon gemini-icon">auto_awesome</mat-icon>
-              <div class="provider-info">
-                <span class="provider-title">Google Gemini</span>
-                <span class="provider-sub">Native Streaming · Cloud</span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              (click)="setProvider('ollama')"
-              [class.active]="ai.config().provider === 'ollama'"
-              class="provider-btn btn-tactile"
-            >
-              <mat-icon class="provider-icon">memory</mat-icon>
-              <div class="provider-info">
-                <span class="provider-title">Local Ollama</span>
-                <span class="provider-sub">100% On-Device · Zero Leak</span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              (click)="setProvider('openai_compatible')"
-              [class.active]="ai.config().provider === 'openai_compatible'"
-              class="provider-btn btn-tactile"
-            >
-              <mat-icon class="provider-icon">cloud_queue</mat-icon>
-              <div class="provider-info">
-                <span class="provider-title">OpenAI Compatible</span>
-                <span class="provider-sub">vLLM · Custom Endpoint</span>
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <mat-divider class="inner-divider"></mat-divider>
-
-        <!-- Provider-Specific Config -->
-        
-        <!-- A. Google Gemini Config -->
-        @if (ai.config().provider === 'gemini') {
-          <div class="provider-details animate-fade-in">
-            <!-- API Key -->
-            <div class="form-group">
-              <div class="label-with-link">
-                <label class="field-label">Gemini API Key</label>
-                <a
-                  href="https://aistudio.google.com/app/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="external-link"
-                >
-                  Get free API key from Google AI Studio ↗
-                </a>
-              </div>
-              <div class="input-with-action">
-                <input
-                  [type]="showGeminiKey() ? 'text' : 'password'"
-                  [ngModel]="ai.config().geminiApiKey"
-                  (ngModelChange)="onGeminiKeyChange($event)"
-                  placeholder="AIzaSy..."
-                  class="styled-input monospace-input"
-                />
-                <button
-                  type="button"
-                  (click)="toggleShowGeminiKey()"
-                  class="input-icon-btn btn-tactile"
-                  [matTooltip]="showGeminiKey() ? 'Hide Key' : 'Show Key'"
-                >
-                  <mat-icon>{{ showGeminiKey() ? 'visibility_off' : 'visibility' }}</mat-icon>
-                </button>
-              </div>
-              <span class="field-hint">Your API key is securely retained solely in your local browser storage.</span>
-            </div>
-
-            <!-- Model Selection Chips & Custom Input -->
-            <div class="form-group">
-              <label class="field-label">Model Selection</label>
-              <div class="model-chips-row">
-                <button
-                  type="button"
-                  (click)="onGeminiModelChange('gemini-1.5-flash')"
-                  [class.active]="ai.config().geminiModel === 'gemini-1.5-flash'"
-                  class="model-chip-btn btn-tactile"
-                >
-                  <span class="chip-name">gemini-1.5-flash</span>
-                  <span class="chip-badge">Fast · Recommended</span>
-                </button>
-
-                <button
-                  type="button"
-                  (click)="onGeminiModelChange('gemini-2.0-flash')"
-                  [class.active]="ai.config().geminiModel === 'gemini-2.0-flash'"
-                  class="model-chip-btn btn-tactile"
-                >
-                  <span class="chip-name">gemini-2.0-flash</span>
-                  <span class="chip-badge">Next-Gen Speed</span>
-                </button>
-
-                <button
-                  type="button"
-                  (click)="onGeminiModelChange('gemini-1.5-pro')"
-                  [class.active]="ai.config().geminiModel === 'gemini-1.5-pro'"
-                  class="model-chip-btn btn-tactile"
-                >
-                  <span class="chip-name">gemini-1.5-pro</span>
-                  <span class="chip-badge">Deep Reasoning</span>
-                </button>
-              </div>
-
-              <div class="custom-model-box">
-                <label class="sub-label">Custom Model Identifier (Optional):</label>
-                <input
-                  type="text"
-                  [ngModel]="ai.config().geminiModel"
-                  (ngModelChange)="onGeminiModelChange($event)"
-                  placeholder="e.g. gemini-1.5-flash-latest"
-                  class="styled-input"
-                />
-              </div>
-            </div>
-
-            <!-- Base URL (Optional) -->
-            <div class="form-group">
-              <label class="field-label">Endpoint URL (Optional / Advanced)</label>
-              <input
-                type="text"
-                [ngModel]="ai.config().geminiBaseUrl"
-                (ngModelChange)="onGeminiUrlChange($event)"
-                placeholder="https://generativelanguage.googleapis.com/v1beta"
-                class="styled-input monospace-input"
-              />
-              <span class="field-hint">Supports custom proxies, Vertex AI gateways, or full AI Studio endpoints.</span>
-            </div>
-          </div>
-        }
-
-        <!-- B. Local Ollama Config -->
-        @if (ai.config().provider === 'ollama') {
-          <div class="provider-details animate-fade-in">
-            <div class="form-group">
-              <label class="field-label">Ollama Host & Port</label>
-              <div class="input-with-action">
-                <input
-                  type="text"
-                  [ngModel]="ai.config().ollamaBaseUrl"
-                  (ngModelChange)="onOllamaUrlChange($event)"
-                  placeholder="http://localhost:11434"
-                  class="styled-input monospace-input"
-                />
-                <button
-                  mat-stroked-button
-                  type="button"
-                  (click)="refreshOllamaModels()"
-                  class="refresh-btn btn-tactile"
-                  matTooltip="Refresh available Ollama models"
-                >
-                  <mat-icon>refresh</mat-icon>
-                  <span>{{ i18n.t('refreshModels') }}</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="field-label">Installed Model</label>
-              <select
-                [ngModel]="ai.config().ollamaModel"
-                (ngModelChange)="onOllamaModelChange($event)"
-                class="styled-select monospace-input"
-              >
-                @for (m of ai.availableModels(); track m) {
-                  <option [value]="m">{{ m }}</option>
-                }
-              </select>
-              <span class="field-hint">Optimized with <code>keep_alive: 30m</code> and <code>temperature: 0.1</code> for rapid root cause analysis.</span>
-            </div>
-          </div>
-        }
-
-        <!-- C. OpenAI Compatible Config -->
-        @if (ai.config().provider === 'openai_compatible') {
-          <div class="provider-details animate-fade-in">
-            @if (ai.config().openaiApiKey.startsWith('AIzaSy') || ai.config().openaiBaseUrl.includes('google')) {
-              <div class="gemini-detected-banner">
-                <mat-icon class="banner-icon">auto_awesome</mat-icon>
-                <span>Google Gemini endpoint detected. Requests will route using official Gemini streaming API.</span>
-              </div>
-            }
-
-            <div class="form-group">
-              <label class="field-label">API Base URL</label>
-              <input
-                type="text"
-                [ngModel]="ai.config().openaiBaseUrl"
-                (ngModelChange)="onOpenAiUrlChange($event)"
-                placeholder="https://api.openai.com/v1"
-                class="styled-input monospace-input"
-              />
-            </div>
-
-            <div class="form-group">
-              <label class="field-label">API Key</label>
-              <div class="input-with-action">
-                <input
-                  [type]="showOpenAiKey() ? 'text' : 'password'"
-                  [ngModel]="ai.config().openaiApiKey"
-                  (ngModelChange)="onOpenAiKeyChange($event)"
-                  placeholder="sk-..."
-                  class="styled-input monospace-input"
-                />
-                <button
-                  type="button"
-                  (click)="toggleShowOpenAiKey()"
-                  class="input-icon-btn btn-tactile"
-                  [matTooltip]="showOpenAiKey() ? 'Hide Key' : 'Show Key'"
-                >
-                  <mat-icon>{{ showOpenAiKey() ? 'visibility_off' : 'visibility' }}</mat-icon>
-                </button>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="field-label">Model Name</label>
-              <input
-                type="text"
-                [ngModel]="ai.config().openaiModel"
-                (ngModelChange)="onOpenAiModelChange($event)"
-                placeholder="gpt-4o-mini"
-                class="styled-input"
-              />
-            </div>
-          </div>
-        }
-
-        <mat-divider class="inner-divider"></mat-divider>
-
-        <!-- Speed & Performance Tuning -->
-        <div class="tuning-grid">
-          <div class="tuning-col">
-            <label class="field-label">{{ i18n.t('speedProfile') }}</label>
-            <div class="speed-toggle-row">
-              <button
-                type="button"
-                (click)="setSpeedProfile('turbo')"
-                [class.active]="ai.config().speedProfile === 'turbo'"
-                class="speed-btn btn-tactile"
-              >
-                <span class="speed-title">{{ i18n.t('speedTurbo') }}</span>
-                <span class="speed-sub">1K ctx · 160 tok</span>
-              </button>
-
-              <button
-                type="button"
-                (click)="setSpeedProfile('balanced')"
-                [class.active]="ai.config().speedProfile === 'balanced'"
-                class="speed-btn btn-tactile"
-              >
-                <span class="speed-title">{{ i18n.t('speedBalanced') }}</span>
-                <span class="speed-sub">1.5K ctx · 220 tok</span>
-              </button>
-
-              <button
-                type="button"
-                (click)="setSpeedProfile('deep')"
-                [class.active]="ai.config().speedProfile === 'deep'"
-                class="speed-btn btn-tactile"
-              >
-                <span class="speed-title">{{ i18n.t('speedDeep') }}</span>
-                <span class="speed-sub">2K ctx · 320 tok</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="tuning-col">
-            <div class="thread-header-row">
-              <label class="field-label">{{ i18n.t('cpuThreads') }}</label>
-              <span class="p-core-tag">Intel Hybrid P-Core Guard</span>
-            </div>
-            <div class="thread-toggle-row">
-              <button
-                type="button"
-                (click)="setNumThread(4)"
-                [class.active]="ai.config().numThread === 4"
-                class="thread-chip-btn btn-tactile"
-              >
-                4 Cores (Optimal)
-              </button>
-              <button
-                type="button"
-                (click)="setNumThread(6)"
-                [class.active]="ai.config().numThread === 6"
-                class="thread-chip-btn btn-tactile"
-              >
-                6 Cores
-              </button>
-              <button
-                type="button"
-                (click)="setNumThread(8)"
-                [class.active]="ai.config().numThread === 8"
-                class="thread-chip-btn btn-tactile"
-              >
-                8 Cores
-              </button>
-              <button
-                type="button"
-                (click)="setNumThread(0)"
-                [class.active]="ai.config().numThread === 0"
-                class="thread-chip-btn btn-tactile"
-              >
-                Auto
-              </button>
-            </div>
-            <span class="field-hint">{{ i18n.t('cpuThreadsHint') }}</span>
-          </div>
-        </div>
-
-      </div>
-    </section>
-
-    <!-- SECTION 2: APPEARANCE & LOCALIZATION -->
-    <section class="settings-card shadow-card">
-      <div class="card-header">
-        <div class="card-title-group">
-          <div class="card-icon-box bg-appearance">
-            <mat-icon class="card-icon color-appearance">palette</mat-icon>
-          </div>
+          <span class="card-icon"><mat-icon>palette</mat-icon></span>
           <div>
             <h2 class="card-title">{{ i18n.t('appearanceTitle') }}</h2>
             <p class="card-description">{{ i18n.t('appearanceSubtitle') }}</p>
@@ -451,315 +67,722 @@
       </div>
 
       <div class="card-body">
-        <div class="appearance-grid">
-          
-          <!-- Theme Mode Switcher -->
-          <div class="appearance-col">
-            <label class="field-label">Interface Theme</label>
-            <div class="theme-choice-grid">
-              
-              <!-- Light Theme Card -->
-              <div
-                class="theme-card btn-tactile"
-                [class.active]="theme.theme() === 'light'"
-                (click)="setTheme('light')"
-              >
-                <div class="theme-card-preview light-preview">
-                  <div class="mock-header"></div>
-                  <div class="mock-body">
-                    <div class="mock-sidebar"></div>
-                    <div class="mock-content"></div>
-                  </div>
-                </div>
-                <div class="theme-card-footer">
-                  <mat-icon class="theme-icon sun-icon">light_mode</mat-icon>
-                  <span class="theme-card-label">{{ i18n.t('themeLight') }}</span>
-                  @if (theme.theme() === 'light') {
-                    <mat-icon class="theme-check">check_circle</mat-icon>
-                  }
-                </div>
-              </div>
-
-              <!-- Dark Theme Card -->
-              <div
-                class="theme-card btn-tactile"
-                [class.active]="theme.theme() === 'dark'"
-                (click)="setTheme('dark')"
-              >
-                <div class="theme-card-preview dark-preview">
-                  <div class="mock-header"></div>
-                  <div class="mock-body">
-                    <div class="mock-sidebar"></div>
-                    <div class="mock-content"></div>
-                  </div>
-                </div>
-                <div class="theme-card-footer">
-                  <mat-icon class="theme-icon moon-icon">dark_mode</mat-icon>
-                  <span class="theme-card-label">{{ i18n.t('themeDark') }}</span>
-                  @if (theme.theme() === 'dark') {
-                    <mat-icon class="theme-check">check_circle</mat-icon>
-                  }
-                </div>
-              </div>
-
-            </div>
+        <div class="setting-row">
+          <div class="setting-copy">
+            <span class="setting-label">Interface theme</span>
+            <p class="setting-hint">Choose the surface color used across the workspace.</p>
           </div>
-
-          <!-- Language & Localization Switcher -->
-          <div class="appearance-col">
-            <label class="field-label">Display Language & Layout</label>
-            <div class="lang-choice-grid">
-              
-              <!-- English (LTR) -->
-              <div
-                class="lang-card btn-tactile"
-                [class.active]="i18n.lang() === 'en'"
-                (click)="setLanguage('en')"
-              >
-                <div class="lang-card-header">
-                  <span class="lang-flag-symbol">EN</span>
-                  <span class="lang-dir-badge">LTR</span>
-                </div>
-                <div class="lang-card-body">
-                  <h4 class="lang-title">English</h4>
-                  <p class="lang-desc">Left-to-Right layout with standard engineering terminology.</p>
-                </div>
-                @if (i18n.lang() === 'en') {
-                  <mat-icon class="theme-check">check_circle</mat-icon>
-                }
-              </div>
-
-              <!-- Arabic (RTL) -->
-              <div
-                class="lang-card btn-tactile"
-                [class.active]="i18n.lang() === 'ar'"
-                (click)="setLanguage('ar')"
-              >
-                <div class="lang-card-header">
-                  <span class="lang-flag-symbol">العربية</span>
-                  <span class="lang-dir-badge">RTL</span>
-                </div>
-                <div class="lang-card-body">
-                  <h4 class="lang-title">العربية (Arabic)</h4>
-                  <p class="lang-desc">واجهة كاملة من اليمين إلى اليسار مع الحفاظ على دقة المصطلحات التقنية.</p>
-                </div>
-                @if (i18n.lang() === 'ar') {
-                  <mat-icon class="theme-check">check_circle</mat-icon>
-                }
-              </div>
-
-            </div>
-          </div>
-
-        </div>
-      </div>
-    </section>
-
-    <!-- SECTION 3: LOG SANITIZATION & NOISE FILTERING -->
-    <section class="settings-card shadow-card">
-      <div class="card-header">
-        <div class="card-title-group">
-          <div class="card-icon-box bg-noise">
-            <mat-icon class="card-icon color-noise">tune</mat-icon>
-          </div>
-          <div>
-            <h2 class="card-title">{{ i18n.t('noiseFilteringTitle') }}</h2>
-            <p class="card-description">{{ i18n.t('noiseFilteringSubtitle') }}</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="card-body">
-        
-        <!-- Toggle Chips Row -->
-        <div class="filters-toggle-list">
-          
-          <!-- Filter 1: Health & Metrics -->
-          <div
-            class="filter-toggle-row btn-tactile"
-            (click)="toggleHealthAndMetrics()"
-            [class.active]="analyzer.noiseConfig().healthAndMetrics"
-          >
-            <div class="toggle-row-left">
-              <mat-icon class="toggle-icon">monitor_heart</mat-icon>
-              <div>
-                <span class="toggle-title">{{ i18n.t('healthAndMetrics') }}</span>
-                <p class="toggle-sub">Hides Prometheus scrapes, <code>/actuator/health</code>, liveness probes, and CPU/mem metrics loops.</p>
-              </div>
-            </div>
-            <div class="toggle-switch" [class.on]="analyzer.noiseConfig().healthAndMetrics">
-              <span class="toggle-thumb"></span>
-            </div>
-          </div>
-
-          <!-- Filter 2: Security & Auth Tokens -->
-          <div
-            class="filter-toggle-row btn-tactile"
-            (click)="toggleSecurityAndAuth()"
-            [class.active]="analyzer.noiseConfig().securityAndAuth"
-          >
-            <div class="toggle-row-left">
-              <mat-icon class="toggle-icon">lock</mat-icon>
-              <div>
-                <span class="toggle-title">{{ i18n.t('securityAndAuth') }}</span>
-                <p class="toggle-sub">Redacts Bearer tokens, Authorization headers, passwords, and sensitive session credentials.</p>
-              </div>
-            </div>
-            <div class="toggle-switch" [class.on]="analyzer.noiseConfig().securityAndAuth">
-              <span class="toggle-thumb"></span>
-            </div>
-          </div>
-
-          <!-- Filter 3: CORS Preflight -->
-          <div
-            class="filter-toggle-row btn-tactile"
-            (click)="toggleCorsPreflight()"
-            [class.active]="analyzer.noiseConfig().corsPreflight"
-          >
-            <div class="toggle-row-left">
-              <mat-icon class="toggle-icon">http</mat-icon>
-              <div>
-                <span class="toggle-title">{{ i18n.t('corsOptions') }}</span>
-                <p class="toggle-sub">Strips HTTP <code>OPTIONS</code> preflight exchanges from waterfall spans to focus on business RPCs.</p>
-              </div>
-            </div>
-            <div class="toggle-switch" [class.on]="analyzer.noiseConfig().corsPreflight">
-              <span class="toggle-thumb"></span>
-            </div>
-          </div>
-
-        </div>
-
-        <mat-divider class="inner-divider"></mat-divider>
-
-        <!-- Custom Regex Ignore Pattern Manager -->
-        <div class="custom-regex-manager">
-          <label class="field-label">Custom Regex Ignore Patterns</label>
-          <p class="field-hint">Any log line matching these regular expressions will be skipped during ingestion and trace reconstruction.</p>
-
-          <div class="add-regex-row">
-            <input
-              type="text"
-              [ngModel]="newCustomRegex()"
-              (ngModelChange)="newCustomRegex.set($event)"
-              (keydown.enter)="addCustomRegex()"
-              placeholder="e.g. .*PeriodicHeartbeat.* or .*DEBUG.*"
-              class="styled-input monospace-input"
-            />
+          <div class="segmented" role="group" aria-label="Interface theme">
             <button
-              mat-flat-button
-              color="primary"
               type="button"
-              (click)="addCustomRegex()"
-              class="add-pattern-btn btn-tactile"
-              [disabled]="!newCustomRegex().trim()"
+              class="segment-btn btn-tactile"
+              [class.active]="theme.theme() === 'light'"
+              (click)="setTheme('light')"
             >
-              <mat-icon>add</mat-icon>
-              <span>Add Pattern</span>
+              Light
+            </button>
+            <button
+              type="button"
+              class="segment-btn btn-tactile"
+              [class.active]="theme.theme() === 'dark'"
+              (click)="setTheme('dark')"
+            >
+              Dark
             </button>
           </div>
-
-          <!-- Active Regex Patterns List -->
-          @if (analyzer.noiseConfig().customIgnore.length > 0) {
-            <div class="active-patterns-list">
-              @for (rule of analyzer.noiseConfig().customIgnore; track rule) {
-                <div class="pattern-chip">
-                  <mat-icon class="pattern-icon">code</mat-icon>
-                  <span class="pattern-text monospace-font">{{ rule }}</span>
-                  <button
-                    type="button"
-                    (click)="removeCustomRegex(rule)"
-                    class="remove-pattern-btn btn-tactile"
-                    matTooltip="Remove pattern"
-                  >
-                    <mat-icon class="remove-icon">close</mat-icon>
-                  </button>
-                </div>
-              }
-            </div>
-          } @else {
-            <div class="no-patterns-hint">
-              <span>No custom ignore rules configured. Add regex patterns above to strip custom noise.</span>
-            </div>
-          }
-
         </div>
 
+        <mat-divider class="section-divider"></mat-divider>
+
+        <div class="setting-row">
+          <div class="setting-copy">
+            <span class="setting-label">Language & layout</span>
+            <p class="setting-hint">
+              Switch the interface and AI responses between English and Arabic.
+            </p>
+          </div>
+          <div class="segmented" role="group" aria-label="Display language">
+            <button
+              type="button"
+              class="segment-btn btn-tactile"
+              [class.active]="i18n.lang() === 'en'"
+              (click)="setLanguage('en')"
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              class="segment-btn btn-tactile"
+              [class.active]="i18n.lang() === 'ar'"
+              (click)="setLanguage('ar')"
+            >
+              العربية
+            </button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- SECTION 4: LOCAL STORAGE & PERSISTENCE -->
-    <section class="settings-card shadow-card">
-      <div class="card-header">
+    <!-- 2. AI & Privacy -->
+    <section class="settings-card">
+      <div class="card-heading">
         <div class="card-title-group">
-          <div class="card-icon-box bg-storage">
-            <mat-icon class="card-icon color-storage">storage</mat-icon>
-          </div>
+          <span class="card-icon"><mat-icon>auto_awesome</mat-icon></span>
           <div>
-            <h2 class="card-title">{{ i18n.t('storageTitle') }}</h2>
-            <p class="card-description">{{ i18n.t('storageSubtitle') }}</p>
+            <h2 class="card-title">{{ i18n.t('aiSettingsTitle') }}</h2>
+            <p class="card-description">{{ i18n.t('aiSettingsSubtitle') }}</p>
           </div>
         </div>
-      </div>
 
-      <div class="card-body">
-        
-        <div class="storage-info-grid">
-          
-          <div class="storage-stat-cell">
-            <span class="stat-label">IndexedDB Database</span>
-            <span class="stat-val monospace-font">logslicer_db</span>
-            <span class="stat-sub">Browser Local Store</span>
-          </div>
-
-          <div class="storage-stat-cell">
-            <span class="stat-label">Active Loaded Files</span>
-            <span class="stat-val">
-              {{ analyzer.uploadedFiles().length || (analyzer.report() ? analyzer.report()!.loadedFiles.length : 0) }}
-            </span>
-            <span class="stat-sub">Files in workspace</span>
-          </div>
-
-          <div class="storage-stat-cell">
-            <span class="stat-label">Total Lines Stored</span>
-            <span class="stat-val">
-              {{ analyzer.report() ? analyzer.report()!.summary.totalLinesProcessed.toLocaleString() : 0 }}
-            </span>
-            <span class="stat-sub">Lines processed</span>
-          </div>
-
-          <div class="storage-stat-cell">
-            <span class="stat-label">Indexed Traces</span>
-            <span class="stat-val">
-              {{ analyzer.report() ? analyzer.report()!.traces.length.toLocaleString() : 0 }}
-            </span>
-            <span class="stat-sub">Distributed traces</span>
-          </div>
-
-        </div>
-
-        <mat-divider class="inner-divider"></mat-divider>
-
-        <div class="storage-actions-row">
-          <div class="reset-desc-group">
-            <h4 class="reset-title">Reset Workspace & Clear Local Session</h4>
-            <p class="reset-sub">Unloads all active log files, clears reconstructed traces from memory, and removes the persisted IndexedDB snapshot.</p>
-          </div>
+        <div class="heading-actions">
+          <span class="status-chip">
+            <span
+              class="status-dot"
+              [class.connected]="ai.connectionStatus() === 'connected'"
+              [class.checking]="ai.connectionStatus() === 'checking'"
+              [class.disconnected]="ai.connectionStatus() === 'disconnected'"
+            ></span>
+            @if (ai.connectionStatus() === 'connected') {
+              <span>{{ i18n.t('connectedStatus') }} · {{ ai.activeModelName() }}</span>
+            } @else if (ai.connectionStatus() === 'checking') {
+              <span>{{ i18n.t('checkingStatus') }}</span>
+            } @else {
+              <span>{{ i18n.t('disconnectedStatus') }}</span>
+            }
+          </span>
 
           <button
             mat-stroked-button
             type="button"
-            (click)="triggerClearSession()"
-            [class.btn-confirm-danger]="clearConfirm()"
-            class="reset-workspace-btn btn-tactile"
+            (click)="testConnection()"
+            class="secondary-btn btn-tactile"
           >
-            <mat-icon>{{ clearConfirm() ? 'warning' : 'delete_forever' }}</mat-icon>
-            <span>{{ clearConfirm() ? 'Confirm Reset Workspace?' : i18n.t('clearWorkspace') }}</span>
+            {{ i18n.t('testConnection') }}
           </button>
         </div>
+      </div>
 
+      <div class="card-body">
+        @if (ai.connectionError(); as err) {
+          <div class="info-banner error-banner">
+            <mat-icon>error_outline</mat-icon>
+            <span>{{ err }}</span>
+          </div>
+        }
+
+        <div class="field-block">
+          <label class="field-label">{{ i18n.t('aiProvider') }}</label>
+          <div class="provider-switch">
+            <button
+              type="button"
+              class="provider-btn btn-tactile"
+              [class.active]="ai.config().provider === 'gemini'"
+              (click)="setProvider('gemini')"
+            >
+              <span class="provider-title">Google Gemini</span>
+              <span class="provider-sub">Cloud · streaming</span>
+            </button>
+            <button
+              type="button"
+              class="provider-btn btn-tactile"
+              [class.active]="ai.config().provider === 'ollama'"
+              (click)="setProvider('ollama')"
+            >
+              <span class="provider-title">Local Ollama</span>
+              <span class="provider-sub">On-device · private</span>
+            </button>
+            <button
+              type="button"
+              class="provider-btn btn-tactile"
+              [class.active]="ai.config().provider === 'openai_compatible'"
+              (click)="setProvider('openai_compatible')"
+            >
+              <span class="provider-title">OpenAI compatible</span>
+              <span class="provider-sub">Custom endpoint</span>
+            </button>
+          </div>
+        </div>
+
+        <mat-divider class="section-divider"></mat-divider>
+
+        @if (ai.config().provider === 'gemini') {
+          <div class="provider-config animate-fade-in">
+            <div class="form-field">
+              <div class="label-row">
+                <label class="field-label">Gemini API key</label>
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-link"
+                >
+                  Get an API key
+                </a>
+              </div>
+              <div class="input-with-action">
+                <input
+                  [type]="showGeminiKey() ? 'text' : 'password'"
+                  [ngModel]="ai.config().geminiApiKey"
+                  (ngModelChange)="onGeminiKeyChange($event)"
+                  placeholder="AIzaSy..."
+                  class="text-input font-mono"
+                />
+                <button
+                  type="button"
+                  (click)="toggleShowGeminiKey()"
+                  class="input-icon-btn btn-tactile"
+                  [matTooltip]="showGeminiKey() ? 'Hide key' : 'Show key'"
+                  aria-label="Toggle Gemini API key visibility"
+                >
+                  <mat-icon>{{ showGeminiKey() ? 'visibility_off' : 'visibility' }}</mat-icon>
+                </button>
+              </div>
+              <span class="field-hint">Stored only in your browser's local storage.</span>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label">Gemini model</label>
+              <div class="chip-row" role="group" aria-label="Gemini model presets">
+                <button
+                  type="button"
+                  class="chip-btn btn-tactile"
+                  [class.active]="ai.config().geminiModel === 'gemini-1.5-flash'"
+                  (click)="onGeminiModelChange('gemini-1.5-flash')"
+                >
+                  gemini-1.5-flash
+                </button>
+                <button
+                  type="button"
+                  class="chip-btn btn-tactile"
+                  [class.active]="ai.config().geminiModel === 'gemini-2.0-flash'"
+                  (click)="onGeminiModelChange('gemini-2.0-flash')"
+                >
+                  gemini-2.0-flash
+                </button>
+                <button
+                  type="button"
+                  class="chip-btn btn-tactile"
+                  [class.active]="ai.config().geminiModel === 'gemini-1.5-pro'"
+                  (click)="onGeminiModelChange('gemini-1.5-pro')"
+                >
+                  gemini-1.5-pro
+                </button>
+              </div>
+              <input
+                type="text"
+                [ngModel]="ai.config().geminiModel"
+                (ngModelChange)="onGeminiModelChange($event)"
+                placeholder="Custom model identifier"
+                class="text-input font-mono"
+              />
+            </div>
+
+            <div class="form-field">
+              <label class="field-label">Endpoint URL <span class="optional">optional</span></label>
+              <input
+                type="text"
+                [ngModel]="ai.config().geminiBaseUrl"
+                (ngModelChange)="onGeminiUrlChange($event)"
+                placeholder="https://generativelanguage.googleapis.com/v1beta"
+                class="text-input font-mono"
+              />
+              <span class="field-hint"
+                >Supports custom proxies, Vertex AI gateways, or full AI Studio endpoints.</span
+              >
+            </div>
+          </div>
+        }
+
+        @if (ai.config().provider === 'ollama') {
+          <div class="provider-config animate-fade-in">
+            <div class="form-field">
+              <label class="field-label">Ollama host & port</label>
+              <div class="input-with-action">
+                <input
+                  type="text"
+                  [ngModel]="ai.config().ollamaBaseUrl"
+                  (ngModelChange)="onOllamaUrlChange($event)"
+                  placeholder="http://localhost:11434"
+                  class="text-input font-mono"
+                />
+                <button
+                  mat-stroked-button
+                  type="button"
+                  (click)="refreshOllamaModels()"
+                  class="secondary-btn btn-tactile"
+                  matTooltip="Refresh available Ollama models"
+                >
+                  {{ i18n.t('refreshModels') }}
+                </button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label">Installed model</label>
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                class="settings-select-field logslicer-field"
+              >
+                <mat-select
+                  [value]="ai.config().ollamaModel"
+                  (selectionChange)="onOllamaModelChange($event.value)"
+                  aria-label="Installed Ollama model"
+                >
+                  @for (m of ai.availableModels(); track m) {
+                    <mat-option [value]="m">{{ m }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <span class="field-hint">
+                Uses <code>keep_alive: 30m</code> and low temperature for fast root cause analysis.
+              </span>
+            </div>
+          </div>
+        }
+
+        @if (ai.config().provider === 'openai_compatible') {
+          <div class="provider-config animate-fade-in">
+            @if (
+              ai.config().openaiApiKey.startsWith('AIzaSy') ||
+              ai.config().openaiBaseUrl.includes('google')
+            ) {
+              <div class="info-banner">
+                <mat-icon>info</mat-icon>
+                <span
+                  >Google Gemini endpoint detected. Requests will use the native Gemini streaming
+                  API.</span
+                >
+              </div>
+            }
+
+            <div class="form-field">
+              <label class="field-label">API base URL</label>
+              <input
+                type="text"
+                [ngModel]="ai.config().openaiBaseUrl"
+                (ngModelChange)="onOpenAiUrlChange($event)"
+                placeholder="https://api.openai.com/v1"
+                class="text-input font-mono"
+              />
+            </div>
+
+            <div class="form-field">
+              <label class="field-label">API key</label>
+              <div class="input-with-action">
+                <input
+                  [type]="showOpenAiKey() ? 'text' : 'password'"
+                  [ngModel]="ai.config().openaiApiKey"
+                  (ngModelChange)="onOpenAiKeyChange($event)"
+                  placeholder="sk-..."
+                  class="text-input font-mono"
+                />
+                <button
+                  type="button"
+                  (click)="toggleShowOpenAiKey()"
+                  class="input-icon-btn btn-tactile"
+                  [matTooltip]="showOpenAiKey() ? 'Hide key' : 'Show key'"
+                  aria-label="Toggle OpenAI API key visibility"
+                >
+                  <mat-icon>{{ showOpenAiKey() ? 'visibility_off' : 'visibility' }}</mat-icon>
+                </button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label">Model name</label>
+              <input
+                type="text"
+                [ngModel]="ai.config().openaiModel"
+                (ngModelChange)="onOpenAiModelChange($event)"
+                placeholder="gpt-4o-mini"
+                class="text-input"
+              />
+            </div>
+          </div>
+        }
+
+        <mat-divider class="section-divider"></mat-divider>
+
+        <div class="advanced-grid">
+          <div class="setting-row compact-row">
+            <div class="setting-copy">
+              <span class="setting-label">{{ i18n.t('speedProfile') }}</span>
+              <p class="setting-hint">Balance response speed and reasoning depth.</p>
+            </div>
+            <div class="segmented" role="group" aria-label="Speed profile">
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="ai.config().speedProfile === 'turbo'"
+                (click)="setSpeedProfile('turbo')"
+              >
+                Turbo
+              </button>
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="ai.config().speedProfile === 'balanced'"
+                (click)="setSpeedProfile('balanced')"
+              >
+                Balanced
+              </button>
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="ai.config().speedProfile === 'deep'"
+                (click)="setSpeedProfile('deep')"
+              >
+                Deep
+              </button>
+            </div>
+          </div>
+
+          <div class="setting-row compact-row">
+            <div class="setting-copy">
+              <span class="setting-label">{{ i18n.t('cpuThreads') }}</span>
+              <p class="setting-hint">{{ i18n.t('cpuThreadsHint') }}</p>
+            </div>
+            <div class="segmented" role="group" aria-label="CPU threads">
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="ai.config().numThread === 4"
+                (click)="setNumThread(4)"
+              >
+                4
+              </button>
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="ai.config().numThread === 6"
+                (click)="setNumThread(6)"
+              >
+                6
+              </button>
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="ai.config().numThread === 8"
+                (click)="setNumThread(8)"
+              >
+                8
+              </button>
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="ai.config().numThread === 0"
+                (click)="setNumThread(0)"
+              >
+                Auto
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <mat-divider class="section-divider"></mat-divider>
+
+        <div class="privacy-section">
+          <div class="subsection-heading">
+            <h3>{{ i18n.t('noiseFilteringTitle') }}</h3>
+            <p>{{ i18n.t('noiseFilteringSubtitle') }}</p>
+          </div>
+
+          <div class="toggle-list">
+            <div class="toggle-row">
+              <div class="setting-copy">
+                <span class="setting-label">{{ i18n.t('healthAndMetrics') }}</span>
+                <p class="setting-hint">Hide health checks, Actuator probes, and metrics loops.</p>
+              </div>
+              <mat-slide-toggle
+                [checked]="analyzer.noiseConfig().healthAndMetrics"
+                (change)="toggleHealthAndMetrics()"
+                aria-label="Toggle health and metrics filtering"
+              ></mat-slide-toggle>
+            </div>
+
+            <div class="toggle-row">
+              <div class="setting-copy">
+                <span class="setting-label">{{ i18n.t('securityAndAuth') }}</span>
+                <p class="setting-hint">
+                  Redact bearer tokens, authorization headers, and passwords.
+                </p>
+              </div>
+              <mat-slide-toggle
+                [checked]="analyzer.noiseConfig().securityAndAuth"
+                (change)="toggleSecurityAndAuth()"
+                aria-label="Toggle security and auth filtering"
+              ></mat-slide-toggle>
+            </div>
+
+            <div class="toggle-row">
+              <div class="setting-copy">
+                <span class="setting-label">{{ i18n.t('corsOptions') }}</span>
+                <p class="setting-hint">Remove CORS preflight exchanges from the timeline.</p>
+              </div>
+              <mat-slide-toggle
+                [checked]="analyzer.noiseConfig().corsPreflight"
+                (change)="toggleCorsPreflight()"
+                aria-label="Toggle CORS preflight filtering"
+              ></mat-slide-toggle>
+            </div>
+          </div>
+
+          <div class="form-field regex-field">
+            <label class="field-label">Custom regex ignore patterns</label>
+            <p class="field-hint">Lines matching these expressions are skipped during ingestion.</p>
+            <div class="input-with-action">
+              <input
+                type="text"
+                [ngModel]="newCustomRegex()"
+                (ngModelChange)="newCustomRegex.set($event)"
+                (keydown.enter)="addCustomRegex()"
+                placeholder="e.g. .*PeriodicHeartbeat.*"
+                class="text-input font-mono"
+              />
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                (click)="addCustomRegex()"
+                class="primary-btn btn-tactile"
+                [disabled]="!newCustomRegex().trim()"
+              >
+                Add
+              </button>
+            </div>
+
+            @if (analyzer.noiseConfig().customIgnore.length > 0) {
+              <div class="rule-list">
+                @for (rule of analyzer.noiseConfig().customIgnore; track rule) {
+                  <span class="rule-chip">
+                    <span class="rule-text font-mono">{{ rule }}</span>
+                    <button
+                      type="button"
+                      (click)="removeCustomRegex(rule)"
+                      class="rule-remove-btn btn-tactile"
+                      matTooltip="Remove pattern"
+                      aria-label="Remove pattern"
+                    >
+                      <mat-icon>close</mat-icon>
+                    </button>
+                  </span>
+                }
+              </div>
+            } @else {
+              <p class="empty-hint">No custom patterns configured.</p>
+            }
+          </div>
+        </div>
       </div>
     </section>
 
-  </div>
+    <!-- 3. Live Stream & Issues -->
+    <section class="settings-card">
+      <div class="card-heading">
+        <div class="card-title-group">
+          <span class="card-icon"><mat-icon>sensors</mat-icon></span>
+          <div>
+            <h2 class="card-title">Live Stream &amp; Issues</h2>
+            <p class="card-description">
+              Connection defaults, the local issues file, and workspace storage.
+            </p>
+          </div>
+        </div>
+
+        <span class="status-chip">
+          <span
+            class="status-dot"
+            [class.connected]="live.status() === 'connected'"
+            [class.checking]="live.status() === 'connecting'"
+            [class.disconnected]="live.status() === 'disconnected' || live.status() === 'error'"
+          ></span>
+          <span>Live stream: {{ live.status() }}</span>
+        </span>
+      </div>
+
+      <div class="card-body">
+        <div class="subsection-heading">
+          <h3>Live stream defaults</h3>
+          <p>Prefill the live stream bar when you open it.</p>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-field">
+            <label class="field-label">Default endpoint</label>
+            <input
+              type="text"
+              [ngModel]="streamUrlDraft()"
+              (ngModelChange)="streamUrlDraft.set($event)"
+              placeholder="ws://localhost:8080/logs"
+              class="text-input font-mono"
+            />
+            <span class="field-hint">Supports ws://, wss://, http://, and https:// endpoints.</span>
+          </div>
+
+          <div class="form-field">
+            <label class="field-label">Transport</label>
+            <div class="segmented" role="group" aria-label="Live stream transport">
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="streamTransportDraft() === 'auto'"
+                (click)="setStreamTransport('auto')"
+              >
+                Auto
+              </button>
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="streamTransportDraft() === 'websocket'"
+                (click)="setStreamTransport('websocket')"
+              >
+                WebSocket
+              </button>
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="streamTransportDraft() === 'sse'"
+                (click)="setStreamTransport('sse')"
+              >
+                SSE
+              </button>
+              <button
+                type="button"
+                class="segment-btn btn-tactile"
+                [class.active]="streamTransportDraft() === 'http'"
+                (click)="setStreamTransport('http')"
+              >
+                HTTP
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            (click)="saveStreamDefaults()"
+            class="primary-btn btn-tactile"
+          >
+            Save defaults
+          </button>
+          <button
+            mat-button
+            type="button"
+            (click)="resetStreamDefaults()"
+            class="text-btn btn-tactile"
+          >
+            Reset
+          </button>
+          @if (streamDefaultsSaved()) {
+            <span class="saved-feedback">
+              <mat-icon>check</mat-icon>
+              Saved
+            </span>
+          }
+        </div>
+
+        <mat-divider class="section-divider"></mat-divider>
+
+        <div class="subsection-heading">
+          <h3>Issues file</h3>
+          <p>Critical issues recorded from live streams and loaded logs.</p>
+        </div>
+
+        <div class="issues-row">
+          <span class="recorded-count">
+            {{ radar.totalCriticalIssues() }}
+            {{ radar.totalCriticalIssues() === 1 ? 'issue' : 'issues' }} recorded
+          </span>
+
+          <div class="actions-row">
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="exportIssuesJsonl()"
+              [disabled]="radar.totalCriticalIssues() === 0"
+              class="secondary-btn btn-tactile"
+            >
+              Export JSONL
+            </button>
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="exportIssuesLog()"
+              [disabled]="radar.totalCriticalIssues() === 0"
+              class="secondary-btn btn-tactile"
+            >
+              Export LOG
+            </button>
+            <button
+              mat-button
+              type="button"
+              (click)="requestClearIssues()"
+              [disabled]="radar.totalCriticalIssues() === 0"
+              [class.confirm]="issuesClearConfirm()"
+              class="danger-btn btn-tactile"
+            >
+              {{ issuesClearConfirm() ? 'Confirm clear?' : 'Clear issues file' }}
+            </button>
+          </div>
+        </div>
+
+        <mat-divider class="section-divider"></mat-divider>
+
+        <div class="subsection-heading">
+          <h3>{{ i18n.t('storageTitle') }}</h3>
+          <p>{{ i18n.t('storageSubtitle') }}</p>
+        </div>
+
+        <div class="storage-grid">
+          <div class="storage-stat">
+            <span class="stat-label">Loaded files</span>
+            <span class="stat-value">
+              {{
+                analyzer.uploadedFiles().length ||
+                  (analyzer.report() ? analyzer.report()!.loadedFiles.length : 0)
+              }}
+            </span>
+          </div>
+          <div class="storage-stat">
+            <span class="stat-label">Processed lines</span>
+            <span class="stat-value">
+              {{
+                analyzer.report()
+                  ? analyzer.report()!.summary.totalLinesProcessed.toLocaleString()
+                  : 0
+              }}
+            </span>
+          </div>
+          <div class="storage-stat">
+            <span class="stat-label">Indexed traces</span>
+            <span class="stat-value">
+              {{ analyzer.report() ? analyzer.report()!.traces.length.toLocaleString() : 0 }}
+            </span>
+          </div>
+        </div>
+
+        <div class="reset-row">
+          <div class="setting-copy">
+            <span class="setting-label">Reset workspace</span>
+            <p class="setting-hint">
+              Unload all files and remove the local IndexedDB session snapshot.
+            </p>
+          </div>
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="triggerClearSession()"
+            class="reset-btn btn-tactile"
+            [class.confirm]="clearConfirm()"
+          >
+            {{ clearConfirm() ? 'Confirm reset workspace' : 'Reset workspace' }}
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
 </div>

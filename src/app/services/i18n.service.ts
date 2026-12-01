@@ -129,7 +129,7 @@ export class I18nService {
       // Settings Page
       settings: 'Settings',
       settingsSubtitle:
-        'Configure AI diagnostic providers, appearance, log sanitization filters, and session storage.',
+        'Configure appearance, AI diagnostics, privacy, live streams, and local storage.',
       backToLogs: 'Back to Logs',
       appearanceTitle: 'Appearance & Localization',
       appearanceSubtitle: 'Customize theme mode and interface language',
@@ -406,7 +406,7 @@ export class I18nService {
       // Settings Page
       settings: 'الإعدادات',
       settingsSubtitle:
-        'تهيئة محرك الذكاء الاصطناعي، المظهر واللغة، تنقية السجلات، والتخزين المحلي.',
+        'تهيئة المظهر، محرك الذكاء الاصطناعي، الخصوصية، البث المباشر، والتخزين المحلي.',
       backToLogs: 'العودة إلى السجلات',
       appearanceTitle: 'المظهر واللغة',
       appearanceSubtitle: 'تخصيص الوضع الليلي والنهاري ولغة واجهة المستخدم',

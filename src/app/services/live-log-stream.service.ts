@@ -6,6 +6,17 @@ import { LogAnalyzerService } from './log-analyzer.service';
 
 const LIVE_FILE_ID = 'live-stream-feed';
 const LIVE_FILE_NAME = 'live-stream.log';
+const LIVE_DEFAULTS_KEY = 'logslicer_live_stream_defaults';
+
+interface LiveStreamDefaults {
+  url: string;
+  transport: LiveStreamTransport;
+}
+
+const DEFAULT_LIVE_DEFAULTS: LiveStreamDefaults = {
+  url: '',
+  transport: 'auto',
+};
 
 const SAMPLE_SIMULATED_LOGS: string[] = [
   '2026-11-30 10:50:01.100 INFO  [api-gateway,t-live-901,async-1,http-nio-8080-exec-1] GET /api/v1/orders/10042 [supplierId=sup-881, beId=BE-401] - Received request',
@@ -35,6 +46,11 @@ export class LiveLogStreamService {
   readonly bytesReceived = signal<number>(0);
   readonly isSimulating = signal<boolean>(false);
 
+  // Persisted connection defaults used by the live stream bar
+  private readonly persistedDefaults = this.loadLiveDefaults();
+  readonly defaultEndpointUrl = signal<string>(this.persistedDefaults.url);
+  readonly defaultTransport = signal<LiveStreamTransport>(this.persistedDefaults.transport);
+
   // Batch state is owned by the analyzer so trace rows and the live feed agree.
   readonly streamBatchId = this.analyzer.streamBatchId;
   readonly highlightedStreamBatchId = this.analyzer.highlightedStreamBatchId;
@@ -61,6 +77,59 @@ export class LiveLogStreamService {
   private paused = false;
   private pendingChunk = '';
   private sseBuffer = '';
+
+  private loadLiveDefaults(): LiveStreamDefaults {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { ...DEFAULT_LIVE_DEFAULTS };
+    }
+    try {
+      const raw = localStorage.getItem(LIVE_DEFAULTS_KEY);
+      if (!raw) return { ...DEFAULT_LIVE_DEFAULTS };
+      const parsed = JSON.parse(raw) as Partial<LiveStreamDefaults>;
+      const transport: LiveStreamTransport = ['auto', 'websocket', 'sse', 'http'].includes(
+        parsed.transport as string,
+      )
+        ? (parsed.transport as LiveStreamTransport)
+        : 'auto';
+      return {
+        url: typeof parsed.url === 'string' ? parsed.url : '',
+        transport,
+      };
+    } catch {
+      return { ...DEFAULT_LIVE_DEFAULTS };
+    }
+  }
+
+  setDefaultEndpointUrl(url: string): void {
+    this.defaultEndpointUrl.set(url.trim());
+    this.persistLiveDefaults();
+  }
+
+  setDefaultTransport(transport: LiveStreamTransport): void {
+    this.defaultTransport.set(transport);
+    this.persistLiveDefaults();
+  }
+
+  resetLiveDefaults(): void {
+    this.defaultEndpointUrl.set(DEFAULT_LIVE_DEFAULTS.url);
+    this.defaultTransport.set(DEFAULT_LIVE_DEFAULTS.transport);
+    this.persistLiveDefaults();
+  }
+
+  private persistLiveDefaults(): void {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      localStorage.setItem(
+        LIVE_DEFAULTS_KEY,
+        JSON.stringify({
+          url: this.defaultEndpointUrl(),
+          transport: this.defaultTransport(),
+        }),
+      );
+    } catch {
+      // Local storage can be unavailable in sandboxed contexts.
+    }
+  }
 
   connect(url: string, transport: LiveStreamTransport = 'auto'): void {
     this.disconnect();
@@ -105,7 +174,9 @@ export class LiveLogStreamService {
         ws.onerror = () => {
           if (this.socket !== ws) return;
           this.status.set('error');
-          this.lastError.set(`WebSocket connection to ${wsUrl} failed. Verify the WebSocket endpoint is active.`);
+          this.lastError.set(
+            `WebSocket connection to ${wsUrl} failed. Verify the WebSocket endpoint is active.`,
+          );
         };
         ws.onclose = () => {
           if (this.socket !== ws) return;
@@ -164,7 +235,9 @@ export class LiveLogStreamService {
     source.onerror = () => {
       if (this.eventSource !== source) return;
       this.status.set('error');
-      this.lastError.set(`Stream/CORS error connecting to ${url}. Ensure the endpoint is reachable and CORS headers (Access-Control-Allow-Origin: *) are configured.`);
+      this.lastError.set(
+        `Stream/CORS error connecting to ${url}. Ensure the endpoint is reachable and CORS headers (Access-Control-Allow-Origin: *) are configured.`,
+      );
     };
     source.onmessage = (ev) => {
       if (this.eventSource !== source) return;
@@ -195,7 +268,9 @@ export class LiveLogStreamService {
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP stream returned status ${response.status} (${response.statusText || 'Error'})`);
+        throw new Error(
+          `HTTP stream returned status ${response.status} (${response.statusText || 'Error'})`,
+        );
       }
 
       if (!response.body) {
@@ -245,7 +320,7 @@ export class LiveLogStreamService {
         this.lastError.set(
           isCors
             ? `Stream/CORS error connecting to ${url}. Ensure the endpoint is reachable and CORS headers (Access-Control-Allow-Origin: *) are enabled.`
-            : `Stream error: ${msg}`
+            : `Stream error: ${msg}`,
         );
       }
     }
@@ -496,7 +571,7 @@ export class LiveLogStreamService {
     let timestamp: string | undefined;
     let parsedTimeMs: number | undefined;
     const timestampMatch = header.match(
-      /^(\d{4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,6})?)/
+      /^(\d{4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,6})?)/,
     );
     if (timestampMatch) {
       const normalized = timestampMatch[1].replace(/\//g, '-').replace(',', '.');
