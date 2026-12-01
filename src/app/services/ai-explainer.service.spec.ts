@@ -98,6 +98,7 @@ describe('AiExplainerService', () => {
     const { systemPrompt, userPrompt } = service.buildJsonDiagnosticPrompt(mockTrace);
     expect(systemPrompt).toContain('Strict JSON Schema to return:');
     expect(systemPrompt).toContain('"type"');
+    expect(systemPrompt).toContain('NO_ISSUE');
     expect(systemPrompt).toContain('"rootCause"');
     expect(systemPrompt).toContain('"steps"');
     expect(userPrompt).toContain('Trace ID: trace-abc-123');
@@ -106,6 +107,45 @@ describe('AiExplainerService', () => {
     // Verify secrets are redacted
     expect(userPrompt).not.toContain('sensitiveKey999');
     expect(userPrompt).toContain('[REDACTED]');
+  });
+
+  it('should return NO_ISSUE for empty AI output on a healthy trace', () => {
+    const healthy: Trace = {
+      traceId: 'healthy-1',
+      durationMs: 10,
+      logCount: 2,
+      services: ['gateway'],
+      serviceHops: ['gateway'],
+      sourceFiles: ['gateway.log'],
+      fileHops: ['gateway.log'],
+      fileContributions: [],
+      criticalCount: 0,
+      warningCount: 0,
+      hasN1: false,
+      n1Patterns: [],
+      entries: [
+        {
+          id: 'h1',
+          lineNumber: 1,
+          endLineNumber: 1,
+          hasTimestamp: true,
+          level: 'INFO',
+          service: 'gateway',
+          message: 'GET /health 200',
+          rawLines: ['GET /health 200'],
+          hasDuration: false,
+          isSql: false,
+          isHttp: false,
+          callType: 'NONE',
+          isNoise: false,
+        },
+      ],
+      waterfallSteps: [],
+    };
+    const diagnosis = service.parseIncrementalSections('', healthy, false);
+    expect(diagnosis.type).toBe('NO_ISSUE');
+    expect(diagnosis.fixCode).toBe('');
+    expect(diagnosis.severity).toBe('healthy');
   });
 
   it('should parse valid JSON response into structured TraceDiagnosis', () => {

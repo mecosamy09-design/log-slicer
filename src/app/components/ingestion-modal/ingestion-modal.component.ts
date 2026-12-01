@@ -6,6 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { LogAnalyzerService } from '../../services/log-analyzer.service';
+import { LiveLogStreamService } from '../../services/live-log-stream.service';
 import { I18nService } from '../../services/i18n.service';
 
 @Component({
@@ -25,11 +26,13 @@ import { I18nService } from '../../services/i18n.service';
 })
 export class IngestionModalComponent {
   readonly analyzer = inject(LogAnalyzerService);
+  readonly live = inject(LiveLogStreamService);
   readonly i18n = inject(I18nService);
 
   readonly pasteText = signal<string>('');
+  readonly liveChunkText = signal<string>('');
   readonly isDragging = signal<boolean>(false);
-  readonly activeTab = signal<'upload' | 'paste'>('upload');
+  readonly activeTab = signal<'upload' | 'paste' | 'live'>('upload');
 
   @HostListener('window:keydown', ['$event'])
   handleKeyDown(event: KeyboardEvent): void {
@@ -75,16 +78,16 @@ export class IngestionModalComponent {
     this.analyzer.analyzeRawText(text);
   }
 
-  loadSingleDemo(): void {
-    this.analyzer.loadSampleLogs();
-  }
-
-  loadMultiDemo(): void {
-    this.analyzer.loadMultiServiceDemo();
-  }
-
   clearPaste(): void {
     this.pasteText.set('');
+  }
+
+  pushLiveChunk(): void {
+    const text = this.liveChunkText().trim();
+    if (!text) return;
+    this.live.pushChunk(text);
+    this.liveChunkText.set('');
+    this.analyzer.closeIngestionModal();
   }
 
   get lineCount(): number {

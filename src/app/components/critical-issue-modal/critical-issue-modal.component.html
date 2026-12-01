@@ -1,0 +1,179 @@
+@if (record(); as rec) {
+  <div class="issue-modal-backdrop" (click)="onBackdropClick($event)" role="dialog" aria-modal="true" [attr.aria-label]="rec.issueName">
+    <div class="issue-modal-window">
+      
+      <!-- Top Header Strip (macOS Minimalist Titlebar) -->
+      <div class="issue-modal-header">
+        <div class="issue-modal-title-wrap">
+          <div class="issue-modal-badge-group">
+            <span
+              class="level-pill"
+              [class.level-err]="rec.level === 'ERROR' || rec.level === 'FATAL'"
+              [class.level-warn]="rec.level === 'WARN'"
+            >
+              {{ rec.level }}
+            </span>
+            <span class="file-source-pill font-mono">
+              <mat-icon class="sm-icon">source</mat-icon>
+              {{ i18n.t('loadedFromFileBuffer') }}
+            </span>
+            @if (rec.occurrences > 1) {
+              <span class="occ-pill font-mono tabular-nums">×{{ rec.occurrences }} occurrences</span>
+            }
+          </div>
+
+          <h2 class="issue-modal-title font-mono">{{ rec.issueName || rec.exceptionType }}</h2>
+        </div>
+
+        <div class="issue-modal-header-actions">
+          <button
+            type="button"
+            class="issue-tool-btn btn-tactile"
+            (click)="downloadSingleIssue()"
+            matTooltip="Download Issue Record (.json)"
+            aria-label="Download Issue Record"
+          >
+            <mat-icon class="sm-icon">download</mat-icon>
+            <span>Export</span>
+          </button>
+
+          <button
+            type="button"
+            class="issue-close-btn btn-tactile"
+            (click)="close()"
+            matTooltip="Close Inspector (Esc)"
+            aria-label="Close Inspector"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Body Content -->
+      <div class="issue-modal-body custom-scrollbar">
+
+        <!-- Metadata Grid -->
+        <div class="issue-meta-grid">
+          <div class="meta-cell">
+            <span class="meta-label">Issue ID</span>
+            <span class="meta-value font-mono selectable">{{ rec.issueId }}</span>
+          </div>
+
+          <div class="meta-cell">
+            <span class="meta-label">Service</span>
+            <span class="service-chip">{{ rec.service }}</span>
+          </div>
+
+          <div class="meta-cell">
+            <span class="meta-label">Timestamp</span>
+            <span class="meta-value font-mono tabular-nums">{{ rec.timestamp }}</span>
+          </div>
+
+          <div class="meta-cell">
+            <span class="meta-label">Trace ID</span>
+            <span class="meta-value font-mono">{{ rec.traceId || 'N/A' }}</span>
+          </div>
+
+          <div class="meta-cell">
+            <span class="meta-label">Thread</span>
+            <span class="meta-value font-mono">{{ rec.threadName || 'N/A' }}</span>
+          </div>
+
+          <div class="meta-cell">
+            <span class="meta-label">Source & Line</span>
+            <span class="meta-value font-mono">{{ rec.sourceFile || 'live-stream.log' }}:L{{ rec.lineNumber }}</span>
+          </div>
+        </div>
+
+        <!-- Sanitized Headline Message -->
+        <div class="issue-section">
+          <div class="issue-section-header">
+            <span class="section-title">Sanitized Headline Message</span>
+            <button
+              type="button"
+              class="copy-btn btn-tactile"
+              (click)="copyText(rec.sanitizedMessage, 'msg')"
+              aria-label="Copy message"
+            >
+              <mat-icon class="sm-icon">{{ copiedMessage() ? 'check' : 'content_copy' }}</mat-icon>
+              <span>{{ copiedMessage() ? 'Copied' : 'Copy' }}</span>
+            </button>
+          </div>
+          <div class="code-box message-box font-mono selectable">
+            {{ rec.sanitizedMessage }}
+          </div>
+        </div>
+
+        <!-- Stack Trace (if available) -->
+        @if (rec.stackTrace || rec.stackPreview) {
+          <div class="issue-section">
+            <div class="issue-section-header">
+              <span class="section-title">Cleaned & Sanitized Stack Trace</span>
+              <button
+                type="button"
+                class="copy-btn btn-tactile"
+                (click)="copyText(rec.stackTrace || rec.stackPreview || '', 'stack')"
+                aria-label="Copy stack trace"
+              >
+                <mat-icon class="sm-icon">{{ copiedStackTrace() ? 'check' : 'content_copy' }}</mat-icon>
+                <span>{{ copiedStackTrace() ? 'Copied' : 'Copy' }}</span>
+              </button>
+            </div>
+            <pre class="code-box stack-box font-mono selectable">{{ rec.stackTrace || rec.stackPreview }}</pre>
+          </div>
+        }
+
+        <!-- Full Sanitized Raw Payload -->
+        <div class="issue-section">
+          <div class="issue-section-header">
+            <span class="section-title">Full Sanitized Log Payload</span>
+            <button
+              type="button"
+              class="copy-btn btn-tactile"
+              (click)="copyText(rec.sanitizedPayload, 'payload')"
+              aria-label="Copy raw payload"
+            >
+              <mat-icon class="sm-icon">{{ copiedPayload() ? 'check' : 'content_copy' }}</mat-icon>
+              <span>{{ copiedPayload() ? 'Copied' : 'Copy' }}</span>
+            </button>
+          </div>
+          <pre class="code-box payload-box font-mono selectable">{{ rec.sanitizedPayload }}</pre>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer CTA Strip -->
+      <div class="issue-modal-footer">
+        <div class="footer-hint">
+          <mat-icon class="privacy-icon">shield</mat-icon>
+          <span>100% Privacy Sanitized · No secrets or PII</span>
+        </div>
+
+        <div class="footer-actions">
+          @if (hasWorkspaceTrace()) {
+            <button
+              type="button"
+              class="locate-btn btn-tactile"
+              (click)="locateInWorkspace()"
+            >
+              <mat-icon>my_location</mat-icon>
+              <span>{{ i18n.t('locateInWorkspace') }}</span>
+            </button>
+          }
+
+          <button
+            type="button"
+            mat-flat-button
+            color="primary"
+            class="ai-cta-btn btn-tactile"
+            (click)="diagnoseWithAi()"
+          >
+            <mat-icon>auto_awesome</mat-icon>
+            <span>{{ i18n.t('diagnoseWithAi') }}</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+}

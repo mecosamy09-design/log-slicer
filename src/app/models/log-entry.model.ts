@@ -1,4 +1,4 @@
-export type DiagnosisType = 'CODE' | 'SERVER_CONFIG';
+export type DiagnosisType = 'NO_ISSUE' | 'CODE' | 'SERVER_CONFIG' | 'MIXED';
 
 export interface TraceDiagnosis {
   traceId: string;
@@ -110,6 +110,57 @@ export interface LogEntry {
   isCascadingError?: boolean;
   isSignalEntry?: boolean;
   cleanedStackTrace?: CleanedStackTrace;
+  issueId?: string;
+  issueFingerprint?: string;
+}
+
+export interface LiveStreamRow {
+  id: string;
+  batchId: number;
+  lineNumber: number;
+  timestamp?: string;
+  parsedTimeMs?: number;
+  level: LogLevel;
+  service: string;
+  traceId?: string;
+  message: string;
+  rawLines: string[];
+}
+
+export interface IssueLineReference {
+  entryId: string;
+  sourceFile: string;
+  lineNumber: number;
+  traceId: string;
+  threadName?: string;
+  service: string;
+  timestamp?: string;
+}
+
+export interface IssueGroup {
+  id: string;
+  fingerprint: string;
+  title: string;
+  exceptionType: string;
+  normalizedMessage: string;
+  sampleMessage: string;
+  topFrame?: string;
+  logger?: string;
+  errorId?: string;
+  occurrences: number;
+  services: string[];
+  sourceFiles: string[];
+  traceIds: string[];
+  threadNames: string[];
+  firstSeen?: string;
+  lastSeen?: string;
+  firstSeenMs?: number;
+  lastSeenMs?: number;
+  representativeEntry: LogEntry;
+  representativeTraceId: string;
+  entryIds: string[];
+  lineReferences: IssueLineReference[];
+  isCascading?: boolean;
 }
 
 export interface N1Pattern {
@@ -230,6 +281,8 @@ export interface ReportSummary {
   totalWastedMs: number;
   loadedFilesCount: number;
   loadedFileNames: string[];
+  totalErrorEntries?: number;
+  issueGroupsCount?: number;
 }
 
 export interface AnalysisReport {
@@ -240,6 +293,7 @@ export interface AnalysisReport {
   slowestTraces: Trace[];
   untracedEntries: LogEntry[];
   loadedFiles: string[];
+  issueGroups?: IssueGroup[];
 }
 
 export type WorkerRequest =
@@ -249,6 +303,13 @@ export type WorkerRequest =
       rawFiles?: { fileName: string; content: string }[];
       noiseConfig: NoiseFilterConfig;
       n1Threshold?: number;
+    }
+  | {
+      action: 'analyzeLive';
+      rawFiles: { fileName: string; content: string }[];
+      noiseConfig: NoiseFilterConfig;
+      n1Threshold?: number;
+      liveSessionId: number;
     }
   | {
       action: 'reFilter';
@@ -262,12 +323,17 @@ export type WorkerResponse =
       progress: number;
       linesProcessed: number;
       currentStatus: string;
+      live?: boolean;
     }
   | {
       type: 'complete';
       report: AnalysisReport;
+      live?: boolean;
+      liveSessionId?: number;
+      newEntries?: LogEntry[];
     }
   | {
       type: 'error';
       message: string;
+      live?: boolean;
     };

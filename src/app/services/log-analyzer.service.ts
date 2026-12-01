@@ -1,9 +1,11 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, Injector, computed, inject, signal } from '@angular/core';
 import {
   AnalysisReport,
   BusinessContextItem,
   CrossFileCorrelation,
   FileTraceContribution,
+  IssueGroup,
+  IssueLineReference,
   LogEntry,
   N1Pattern,
   NoiseFilterConfig,
@@ -14,6 +16,7 @@ import {
 } from '../models/log-entry.model';
 import { MULTI_SERVICE_FILES, SAMPLE_LOGS } from '../mocks/sample-logs.mock';
 import { analyzeLogs, analyzeMultiFiles, reFilterCachedLogs } from '../workers/log-analyzer.worker';
+import { groupErrorEntries } from '../utils/issue-grouping';
 import {
   BUSINESS_CONTEXT_PATTERNS,
   extractBusinessContext,
@@ -21,6 +24,9 @@ import {
 } from '../utils/trace-diagnostics';
 import { LogPersistenceService } from './log-persistence.service';
 import { AiExplainerService } from './ai-explainer.service';
+import { CriticalIssuesRadarService } from './critical-issues-radar.service';
+import { LiveLogStreamService } from './live-log-stream.service';
+import { sortNewestFirst } from '../utils/live-stream-order';
 import {
   ScopedErrorResult,
   ScopedFilterState,
@@ -99,6 +105,21 @@ export class LogAnalyzerService {
   private fallbackRawEntries: LogEntry[] = [];
   private fallbackTotalLines = 0;
   private fallbackFileNames: string[] = [];
+  private liveStreamContent = '';
+  private liveLineCount = 0;
+  private liveReanalyzeTimer: ReturnType<typeof setTimeout> | null = null;
+  private liveEntryCursor = 0;
+  private liveSessionId = 0;
+  private liveWorkerInFlight = false;
+  private liveWorkerQueued = false;
+
+  readonly liveStreamActive = signal(false);
+
+  // Connect/Reconnect batch tracking for live stream highlights
+  readonly streamBatchId = signal(0);
+  readonly highlightedStreamBatchId = signal(0);
+  private readonly liveBatchRanges: { batchId: number; startLine: number; endLine: number }[] = [];
+  private readonly liveEntryBatchMap = new Map<string, number>();
 
   // State Signals
   readonly status = signal<'idle' | 'parsing' | 'ready' | 'error'>('idle');
@@ -107,9 +128,37 @@ export class LogAnalyzerService {
   readonly error = signal<string | null>(null);
   readonly report = signal<AnalysisReport | null>(null);
 
-  // Active navigation view: 'crossfile' (Distributed Trace Reconstruction - Primary Feature) vs 'explorer' (waterfall & N+1) vs 'settings'
-  readonly activeView = signal<'explorer' | 'crossfile' | 'scoped' | 'settings'>('crossfile');
-  readonly previousLogView = signal<'explorer' | 'crossfile' | 'scoped'>('crossfile');
+  // Newest-first parsed live entries (O(n) build on report change, O(1) batch lookup)
+  readonly liveStreamEntries = computed<LogEntry[]>(() => {
+    const rep = this.report();
+    if (!rep) return [];
+    const seen = new Set<string>();
+    const entries: LogEntry[] = [];
+    for (const trace of rep.traces) {
+      for (const entry of trace.entries) {
+        if (entry.sourceFile !== LogAnalyzerService.LIVE_STREAM_FILE || seen.has(entry.id))
+          continue;
+        seen.add(entry.id);
+        entries.push(entry);
+      }
+    }
+    for (const entry of rep.untracedEntries) {
+      if (entry.sourceFile !== LogAnalyzerService.LIVE_STREAM_FILE || seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      entries.push(entry);
+    }
+    return sortNewestFirst(entries);
+  });
+
+  // Active navigation view: 'crossfile' (Distributed Trace Reconstruction) vs 'explorer' (waterfall & N+1) vs 'issues' (Sentry-style Grouped Issues) vs 'scoped' vs 'settings'
+  readonly activeView = signal<'explorer' | 'crossfile' | 'issues' | 'scoped' | 'settings'>(
+    'explorer',
+  );
+  readonly previousLogView = signal<'explorer' | 'crossfile' | 'issues' | 'scoped'>('explorer');
+
+  // Active Grouped Issue selection / filter
+  readonly selectedIssueId = signal<string | null>(null);
+  readonly activeIssueFilterId = signal<string | null>(null);
 
   // Modal / Ingestion View state
   readonly isIngestionModalOpen = signal<boolean>(false);
@@ -121,6 +170,9 @@ export class LogAnalyzerService {
 
   // Sidebar Visibility State (persisted in localStorage)
   readonly isSidebarOpen = signal<boolean>(this.loadSidebarState());
+
+  // Active Sidebar Tab: 'traces' (virtual-scrolled thread list) vs 'n1' (Detected N+1 Anti-Patterns)
+  readonly sidebarTab = signal<'traces' | 'n1'>('traces');
 
   // Cross-File Trace Correlation Signal
   readonly crossFileTraceId = signal<string>('');
@@ -150,14 +202,18 @@ export class LogAnalyzerService {
   private readonly scopedErrorIndex = computed(() => buildScopedErrorIndex(this.report()));
 
   readonly scopedResult = computed<ScopedErrorResult>(() =>
-    computeScopedErrors(this.scopedErrorIndex(), this.scopedFilter())
+    computeScopedErrors(this.scopedErrorIndex(), this.scopedFilter()),
   );
 
   setScopedFilter(patch: Partial<ScopedFilterState>): void {
     if (patch.type !== undefined) this.scopedFilterType.set(patch.type);
     if (patch.errorsOnly !== undefined) this.scopedErrorsOnly.set(patch.errorsOnly);
     if (patch.value !== undefined) {
-      if (!this.scopedFilterValue().trim() && patch.value.trim() && patch.errorsOnly === undefined) {
+      if (
+        !this.scopedFilterValue().trim() &&
+        patch.value.trim() &&
+        patch.errorsOnly === undefined
+      ) {
         this.scopedErrorsOnly.set(true); // active by default when a target is first entered
       }
       this.scopedFilterValue.set(patch.value);
@@ -171,7 +227,8 @@ export class LogAnalyzerService {
     this.scopedFilterValue.set('');
     this.scopedFilterType.set('auto');
     this.scopedErrorsOnly.set(true);
-    if (this.activeView() === 'scoped') this.setActiveView(this.previousLogView() === 'scoped' ? 'explorer' : this.previousLogView());
+    if (this.activeView() === 'scoped')
+      this.setActiveView(this.previousLogView() === 'scoped' ? 'explorer' : this.previousLogView());
   }
 
   // Noise Filter Configuration
@@ -204,6 +261,49 @@ export class LogAnalyzerService {
     const traceId = this.selectedTraceId();
     if (!traceId) return null;
     return this.traceMap().get(traceId) ?? null;
+  });
+
+  // Computed: Sentry-style grouped issue clusters across all loaded log files
+  readonly issueGroups = computed<IssueGroup[]>(() => {
+    const rep = this.report();
+    if (!rep) return [];
+    if (rep.issueGroups) return rep.issueGroups;
+    return groupErrorEntries(rep.traces, rep.untracedEntries);
+  });
+
+  // Pre-indexed O(1) IssueGroup lookup map by id and fingerprint
+  readonly issueGroupMap = computed<Map<string, IssueGroup>>(() => {
+    const map = new Map<string, IssueGroup>();
+    for (const grp of this.issueGroups()) {
+      map.set(grp.id, grp);
+      map.set(grp.fingerprint, grp);
+    }
+    return map;
+  });
+
+  // Currently active issue filter object (O(1) lookup)
+  readonly activeIssueFilter = computed<IssueGroup | null>(() => {
+    const id = this.activeIssueFilterId();
+    if (!id) return null;
+    return this.issueGroupMap().get(id) ?? null;
+  });
+  readonly activeIssueGroup = this.activeIssueFilter;
+  readonly activeIssueGroupId = this.activeIssueFilterId;
+
+  readonly activeIssueTraceIds = computed<Set<string> | null>(() => {
+    const grp = this.activeIssueFilter();
+    if (!grp) return null;
+    return new Set<string>(grp.traceIds);
+  });
+
+  readonly activeIssueEntryIds = computed<Set<string> | null>(() => {
+    const grp = this.activeIssueFilter();
+    if (!grp) return null;
+    return new Set<string>(grp.entryIds);
+  });
+
+  readonly totalErrorOccurrences = computed<number>(() => {
+    return this.issueGroups().reduce((acc, g) => acc + g.occurrences, 0);
   });
 
   // Computed: list of unique microservices in current report
@@ -334,10 +434,14 @@ export class LogAnalyzerService {
   });
 
   readonly hasActiveContextFilters = computed<boolean>(() => {
-    return Object.keys(this.activeContextFilters()).length > 0 || this.activeSupplierFilter() !== null;
+    return (
+      Object.keys(this.activeContextFilters()).length > 0 || this.activeSupplierFilter() !== null
+    );
   });
 
-  readonly activeContextFilterList = computed<{ key: string; label: string; icon: string; value: string }[]>(() => {
+  readonly activeContextFilterList = computed<
+    { key: string; label: string; icon: string; value: string }[]
+  >(() => {
     const map = { ...this.activeContextFilters() };
     const sup = this.activeSupplierFilter();
     if (sup && !map[sup.key]) {
@@ -385,6 +489,10 @@ export class LogAnalyzerService {
     if (this.scopedFilter()) {
       const ids = this.scopedResult().traceIds;
       list = list.filter((t) => ids.has(t.traceId));
+    }
+    const issueAllowedIds = this.activeIssueTraceIds();
+    if (issueAllowedIds !== null) {
+      list = list.filter((t) => issueAllowedIds.has(t.traceId));
     }
     const ctxAllowedIds = this.contextFilteredTraceIds();
     const q = this.filterQuery().trim().toLowerCase();
@@ -448,27 +556,30 @@ export class LogAnalyzerService {
 
     // 2. If not found, search by asyncId in traces or log entries
     if (!trace) {
-      trace = rep.traces.find((t) =>
-        t.asyncIds?.some((a) => a === query || a.toLowerCase() === query.toLowerCase()) ||
-        t.entries.some((e) => e.asyncId === query || e.spanId === query)
+      trace = rep.traces.find(
+        (t) =>
+          t.asyncIds?.some((a) => a === query || a.toLowerCase() === query.toLowerCase()) ||
+          t.entries.some((e) => e.asyncId === query || e.spanId === query),
       );
     }
 
     // 3. If not found, search by threadName
     if (!trace) {
-      trace = rep.traces.find((t) =>
-        t.threadNames?.some((th) => th === query || th.toLowerCase() === query.toLowerCase()) ||
-        t.entries.some((e) => e.threadName === query)
+      trace = rep.traces.find(
+        (t) =>
+          t.threadNames?.some((th) => th === query || th.toLowerCase() === query.toLowerCase()) ||
+          t.entries.some((e) => e.threadName === query),
       );
     }
 
     // 4. Case-insensitive substring match on traceId, asyncId, or threadName
     if (!trace) {
       const qLower = query.toLowerCase();
-      trace = rep.traces.find((t) =>
-        t.traceId.toLowerCase().includes(qLower) ||
-        t.asyncIds?.some((a) => a.toLowerCase().includes(qLower)) ||
-        t.threadNames?.some((th) => th.toLowerCase().includes(qLower))
+      trace = rep.traces.find(
+        (t) =>
+          t.traceId.toLowerCase().includes(qLower) ||
+          t.asyncIds?.some((a) => a.toLowerCase().includes(qLower)) ||
+          t.threadNames?.some((th) => th.toLowerCase().includes(qLower)),
       );
     }
 
@@ -530,7 +641,10 @@ export class LogAnalyzerService {
           traceId: t.traceId,
           category: 'error',
           label: t.traceId,
-          detail: t.services.length > 1 ? `${t.services.join(' › ')} (${t.criticalCount} errors)` : `${t.criticalCount} critical errors`,
+          detail:
+            t.services.length > 1
+              ? `${t.services.join(' › ')} (${t.criticalCount} errors)`
+              : `${t.criticalCount} critical errors`,
           badgeText: `${t.criticalCount} Critical`,
           badgeClass: 'badge-severity-error',
           icon: 'error_outline',
@@ -616,13 +730,18 @@ export class LogAnalyzerService {
 
   private readonly persistence = inject(LogPersistenceService);
   private readonly ai = inject(AiExplainerService);
+  private readonly criticalRadar = inject(CriticalIssuesRadarService);
+  private readonly injector = inject(Injector);
+
+  private static readonly LIVE_STREAM_FILE = 'live-stream.log';
+  private static readonly LIVE_STREAM_FILE_ID = 'live-stream-feed';
 
   constructor() {
     this.initWorker();
-    this.restoreSessionOrLoadDemo();
+    this.restoreSessionOrShowUpload();
   }
 
-  private async restoreSessionOrLoadDemo(): Promise<void> {
+  private async restoreSessionOrShowUpload(): Promise<void> {
     try {
       const saved = await this.persistence.loadSession();
       if (saved && saved.report && saved.report.traces && saved.report.traces.length > 0) {
@@ -634,15 +753,15 @@ export class LogAnalyzerService {
         this.status.set('ready');
         this.selectedTraceId.set(saved.selectedTraceId);
         this.crossFileTraceId.set(saved.crossFileTraceId || saved.selectedTraceId || '');
-        this.activeView.set(saved.activeView || 'crossfile');
+        this.activeView.set(saved.activeView || 'explorer');
         return;
       }
     } catch (err) {
       console.warn('[LogAnalyzer] Failed to restore session from IndexedDB:', err);
     }
 
-    // Default to loading realistic multi-service Sleuth demo logs on fresh initial visit
-    this.loadMultiServiceDemo();
+    this.status.set('idle');
+    this.isIngestionModalOpen.set(true);
   }
 
   private autoSaveSession(): void {
@@ -662,26 +781,40 @@ export class LogAnalyzerService {
   private initWorker(): void {
     if (typeof Worker !== 'undefined') {
       try {
-        this.worker = new Worker(
-          new URL('../workers/log-analyzer.worker', import.meta.url),
-          { type: 'module' }
-        );
+        this.worker = new Worker(new URL('../workers/log-analyzer.worker', import.meta.url), {
+          type: 'module',
+        });
 
         this.worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
           if (data.type === 'progress') {
+            if (data.live) return;
             this.progress.set(data.progress);
             this.progressMessage.set(data.currentStatus);
           } else if (data.type === 'complete') {
-            this.onAnalysisComplete(data.report);
+            if (data.live) {
+              this.onLiveAnalysisComplete(data);
+            } else {
+              this.onAnalysisComplete(data.report);
+            }
           } else if (data.type === 'error') {
             this.status.set('error');
             this.error.set(data.message);
+            if (this.liveWorkerInFlight) {
+              this.liveWorkerInFlight = false;
+              if (this.liveStreamActive()) {
+                this.scheduleLiveAnalysis(0);
+              }
+            }
           }
         };
 
         this.worker.onerror = (err) => {
           console.warn('Web Worker error, using fallback:', err);
           this.worker = null;
+          this.liveWorkerInFlight = false;
+          if (this.liveStreamActive()) {
+            this.scheduleLiveAnalysis(0);
+          }
         };
       } catch (e) {
         console.warn('Unable to initialize Web Worker, using in-memory engine:', e);
@@ -713,7 +846,9 @@ export class LogAnalyzerService {
       }));
       this.uploadedFiles.set(restoredFiles);
     } else if (trace?.entries && trace.entries.length > 0) {
-      const virtualContent = trace.entries.map((e) => e.rawLines?.join('\n') || e.message).join('\n');
+      const virtualContent = trace.entries
+        .map((e) => e.rawLines?.join('\n') || e.message)
+        .join('\n');
       this.uploadedFiles.set([
         {
           id: `restored-snapshot-${Date.now()}`,
@@ -795,7 +930,10 @@ export class LogAnalyzerService {
       if (file.name.endsWith('.logslicer.json') || file.name.endsWith('.json')) {
         try {
           const parsed = JSON.parse(text);
-          if (parsed && (parsed.type === 'logslicer_snapshot' || (parsed.traceId && parsed.trace))) {
+          if (
+            parsed &&
+            (parsed.type === 'logslicer_snapshot' || (parsed.traceId && parsed.trace))
+          ) {
             const ok = await this.restoreSnapshot(parsed);
             if (ok) {
               snapshotRestored = true;
@@ -838,6 +976,268 @@ export class LogAnalyzerService {
     this.uploadedFiles.set([]);
   }
 
+  /** Marks a fresh Connect / Reconnect batch without moving the highlight yet. */
+  beginLiveStreamBatch(): number {
+    const nextBatchId = this.streamBatchId() + 1;
+    this.streamBatchId.set(nextBatchId);
+    return nextBatchId;
+  }
+
+  /** Moves the highlight only once the batch actually delivers log lines. */
+  markStreamBatchDelivered(batchId: number = this.streamBatchId()): void {
+    if (batchId > 0) {
+      this.highlightedStreamBatchId.set(batchId);
+    }
+  }
+
+  getLiveEntryBatchId(entryId: string): number {
+    return this.liveEntryBatchMap.get(entryId) ?? 0;
+  }
+
+  isLiveEntryHighlighted(entry: LogEntry): boolean {
+    const highlighted = this.highlightedStreamBatchId();
+    return highlighted > 0 && this.liveEntryBatchMap.get(entry.id) === highlighted;
+  }
+
+  beginLiveStreamSession(): void {
+    if (!this.liveStreamActive()) {
+      this.liveSessionId++;
+      this.criticalRadar.resetProcessedForLiveStream();
+    }
+    this.liveStreamActive.set(true);
+    this.status.set('ready');
+    if (!this.uploadedFiles().some((f) => f.id === LogAnalyzerService.LIVE_STREAM_FILE_ID)) {
+      this.uploadedFiles.update((files) => [
+        ...files,
+        {
+          id: LogAnalyzerService.LIVE_STREAM_FILE_ID,
+          name: LogAnalyzerService.LIVE_STREAM_FILE,
+          size: 0,
+          sizeFormatted: '0 B',
+          lineCount: 0,
+          content: '',
+          detectedService: detectServiceFromFileNameOrContent(LogAnalyzerService.LIVE_STREAM_FILE),
+        },
+      ]);
+    }
+  }
+
+  endLiveStreamSession(): void {
+    this.liveStreamActive.set(false);
+    this.liveStreamContent = '';
+    this.liveLineCount = 0;
+    this.liveEntryCursor = 0;
+    this.liveSessionId++;
+    this.liveWorkerQueued = false;
+    this.liveBatchRanges.length = 0;
+    this.criticalRadar.resetProcessedForLiveStream();
+    if (this.liveReanalyzeTimer) {
+      clearTimeout(this.liveReanalyzeTimer);
+      this.liveReanalyzeTimer = null;
+    }
+    this.uploadedFiles.update((files) =>
+      files.filter((f) => f.id !== LogAnalyzerService.LIVE_STREAM_FILE_ID),
+    );
+  }
+
+  clearLiveStreamContent(): void {
+    this.liveStreamContent = '';
+    this.liveLineCount = 0;
+    this.liveEntryCursor = 0;
+    this.liveSessionId++;
+    this.liveWorkerQueued = false;
+    this.liveBatchRanges.length = 0;
+    this.liveEntryBatchMap.clear();
+    this.highlightedStreamBatchId.set(0);
+    this.criticalRadar.resetProcessedForLiveStream();
+    if (this.liveReanalyzeTimer) {
+      clearTimeout(this.liveReanalyzeTimer);
+      this.liveReanalyzeTimer = null;
+    }
+    this.uploadedFiles.update((files) =>
+      files.map((f) =>
+        f.id === LogAnalyzerService.LIVE_STREAM_FILE_ID
+          ? {
+              ...f,
+              content: '',
+              size: 0,
+              sizeFormatted: '0 B',
+              lineCount: 0,
+            }
+          : f,
+      ),
+    );
+  }
+
+  appendLiveStreamLines(lines: string[]): void {
+    if (lines.length === 0) return;
+    if (!this.liveStreamActive()) {
+      this.beginLiveStreamSession();
+    }
+
+    const startLine = this.liveLineCount + 1;
+    const chunk = lines.join('\n');
+    this.liveStreamContent += (this.liveStreamContent ? '\n' : '') + chunk;
+    this.liveLineCount += lines.length;
+    this.recordLiveBatchRange(this.streamBatchId(), startLine, this.liveLineCount);
+
+    this.uploadedFiles.update((files) =>
+      files.map((f) =>
+        f.id === LogAnalyzerService.LIVE_STREAM_FILE_ID
+          ? {
+              ...f,
+              content: this.liveStreamContent,
+              size: this.liveStreamContent.length,
+              sizeFormatted: this.formatBytes(this.liveStreamContent.length),
+              lineCount: this.liveLineCount,
+            }
+          : f,
+      ),
+    );
+
+    this.scheduleLiveAnalysis(450);
+  }
+
+  private scheduleLiveAnalysis(delay: number): void {
+    if (this.liveReanalyzeTimer) clearTimeout(this.liveReanalyzeTimer);
+    this.liveReanalyzeTimer = setTimeout(() => {
+      this.liveReanalyzeTimer = null;
+      this.runLiveStreamReanalysis();
+    }, delay);
+  }
+
+  private recordLiveBatchRange(batchId: number, startLine: number, endLine: number): void {
+    if (batchId <= 0 || endLine < startLine) return;
+    const last = this.liveBatchRanges[this.liveBatchRanges.length - 1];
+    if (last && last.batchId === batchId && last.endLine + 1 === startLine) {
+      last.endLine = endLine;
+      return;
+    }
+    this.liveBatchRanges.push({ batchId, startLine, endLine });
+  }
+
+  private resolveLiveBatchForLine(lineNumber: number): number {
+    let low = 0;
+    let high = this.liveBatchRanges.length - 1;
+    let batchId = 0;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      const range = this.liveBatchRanges[mid];
+      if (range.startLine <= lineNumber) {
+        batchId = range.batchId;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return batchId;
+  }
+
+  private registerLiveStreamEntryBatches(entries: LogEntry[]): void {
+    if (entries.length === 0) return;
+    const currentBatchId = this.streamBatchId();
+    let touchedCurrentBatch = false;
+
+    for (const entry of entries) {
+      if (entry.sourceFile !== LogAnalyzerService.LIVE_STREAM_FILE) continue;
+      // Always re-resolve fresh entries so replayed line IDs after a new
+      // session map to the newest batch instead of a stale highlight.
+      const batchId = this.resolveLiveBatchForLine(entry.lineNumber);
+      this.liveEntryBatchMap.set(entry.id, batchId);
+      if (batchId === currentBatchId) {
+        touchedCurrentBatch = true;
+      }
+    }
+
+    if (touchedCurrentBatch) {
+      this.markStreamBatchDelivered(currentBatchId);
+    }
+  }
+
+  private buildTraceIdMap(report: AnalysisReport): Map<string, string> {
+    const traceIdByEntry = new Map<string, string>();
+    for (const t of report.traces) {
+      for (const e of t.entries) traceIdByEntry.set(e.id, t.traceId);
+    }
+    return traceIdByEntry;
+  }
+
+  private onLiveAnalysisComplete(data: Extract<WorkerResponse, { type: 'complete' }>): void {
+    this.liveWorkerInFlight = false;
+
+    if (data.liveSessionId !== this.liveSessionId) {
+      if (this.liveWorkerQueued) {
+        this.liveWorkerQueued = false;
+        this.scheduleLiveAnalysis(0);
+      }
+      return;
+    }
+
+    const newEntries = (data.newEntries ?? []).filter(
+      (entry) => entry.sourceFile === LogAnalyzerService.LIVE_STREAM_FILE,
+    );
+    this.registerLiveStreamEntryBatches(newEntries);
+
+    this.onAnalysisComplete(data.report, { liveIncremental: true });
+
+    if (newEntries.length > 0) {
+      this.criticalRadar.ingestEntries(newEntries, this.buildTraceIdMap(data.report));
+    }
+
+    if (this.liveWorkerQueued) {
+      this.liveWorkerQueued = false;
+      this.scheduleLiveAnalysis(0);
+    }
+  }
+
+  private runLiveStreamReanalysis(): void {
+    const liveFile = this.uploadedFiles().find(
+      (f) => f.id === LogAnalyzerService.LIVE_STREAM_FILE_ID,
+    );
+    if (!liveFile?.content.trim()) return;
+
+    const payload = this.uploadedFiles().map((f) => ({ fileName: f.name, content: f.content }));
+
+    // Offload live parsing/analysis to the worker so high-volume streams never
+    // block the UI thread. Only fresh live entries are sent back for the radar.
+    if (this.worker) {
+      if (this.liveWorkerInFlight) {
+        this.liveWorkerQueued = true;
+        return;
+      }
+      this.liveWorkerInFlight = true;
+      const request: WorkerRequest = {
+        action: 'analyzeLive',
+        rawFiles: payload,
+        noiseConfig: this.noiseConfig(),
+        n1Threshold: 5,
+        liveSessionId: this.liveSessionId,
+      };
+      this.worker.postMessage(request);
+      return;
+    }
+
+    const applyReport = (report: AnalysisReport, rawEntries: LogEntry[]) => {
+      const slice = rawEntries
+        .slice(this.liveEntryCursor)
+        .filter((entry) => entry.sourceFile === LogAnalyzerService.LIVE_STREAM_FILE);
+      this.liveEntryCursor = rawEntries.length;
+      this.fallbackRawEntries = rawEntries;
+      this.registerLiveStreamEntryBatches(slice);
+      this.onAnalysisComplete(report, { liveIncremental: true });
+      if (slice.length > 0) {
+        this.criticalRadar.ingestEntries(slice, this.buildTraceIdMap(report));
+      }
+    };
+
+    try {
+      const { report, rawEntries } = analyzeMultiFiles(payload, this.noiseConfig(), 5);
+      applyReport(report, rawEntries);
+    } catch (err: unknown) {
+      this.error.set(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   analyzeLoadedFiles(): void {
     const files = this.uploadedFiles();
     if (files.length === 0) return;
@@ -867,7 +1267,7 @@ export class LogAnalyzerService {
             (pct, _, status) => {
               this.progress.set(pct);
               this.progressMessage.set(status);
-            }
+            },
           );
           this.fallbackRawEntries = rawEntries;
           this.fallbackTotalLines = totalLines;
@@ -941,7 +1341,7 @@ export class LogAnalyzerService {
           this.fallbackTotalLines,
           this.fallbackFileNames,
           updated,
-          5
+          5,
         );
         this.onAnalysisComplete(rep);
       }
@@ -1031,9 +1431,38 @@ export class LogAnalyzerService {
     this.activeView.set('crossfile');
   }
 
-  setActiveView(view: 'explorer' | 'crossfile' | 'scoped' | 'settings'): void {
+  /**
+   * Filters the sidebar & virtual-scrolled timeline by a grouped Issue and jumps to its matching trace/line.
+   */
+  filterByIssueGroup(
+    issue: IssueGroup,
+    targetRef?: IssueLineReference,
+    switchToExplorer = true,
+  ): void {
+    this.activeIssueFilterId.set(issue.id);
+    this.selectedIssueId.set(issue.id);
+    this.n1OnlyFilter.set(false);
+    this.selectedFileFilter.set('all');
+    this.filterQuery.set('');
+    this.setSidebarOpen(true);
+
+    const traceId = targetRef?.traceId || issue.representativeTraceId || issue.traceIds[0];
+    const lineNum = targetRef?.lineNumber ?? issue.representativeEntry?.lineNumber;
+    if (traceId) {
+      this.selectTrace(traceId, lineNum);
+    }
+    if (switchToExplorer) {
+      this.setActiveView('explorer');
+    }
+  }
+
+  clearIssueGroupFilter(): void {
+    this.activeIssueFilterId.set(null);
+  }
+
+  setActiveView(view: 'explorer' | 'crossfile' | 'issues' | 'scoped' | 'settings'): void {
     const cur = this.activeView();
-    if (cur === 'explorer' || cur === 'crossfile' || cur === 'scoped') {
+    if (cur === 'explorer' || cur === 'crossfile' || cur === 'issues' || cur === 'scoped') {
       this.previousLogView.set(cur);
     }
     this.activeView.set(view);
@@ -1062,11 +1491,18 @@ export class LogAnalyzerService {
     this.selectedTraceId.set(null);
     this.crossFileTraceId.set('');
     this.targetLogLine.set(null);
+    this.selectedIssueId.set(null);
+    this.activeIssueFilterId.set(null);
     this.activeSupplierFilter.set(null);
     this.activeContextFilters.set({});
     this.contextFilterLineScope.set('matching_lines');
     this.error.set(null);
     this.clearUploadedFiles();
+    const liveStream = this.injector.get(LiveLogStreamService);
+    liveStream.disconnect();
+    liveStream.clearStream();
+    this.endLiveStreamSession();
+    this.criticalRadar.clearAll();
     this.persistence.clearSession();
     this.openIngestionModal();
   }
@@ -1191,16 +1627,22 @@ export class LogAnalyzerService {
     }
 
     const idx = this.businessContextIndex();
-    const rawMsgLower = (entry.message + (entry.rawLines ? ' ' + entry.rawLines.join(' ') : '')).toLowerCase();
+    const rawMsgLower = (
+      entry.message + (entry.rawLines ? ' ' + entry.rawLines.join(' ') : '')
+    ).toLowerCase();
 
     for (const f of active) {
-      let matchedThisFilter = idx.entryIdsByKeyAndValue.get(`${f.key}:${f.value}`)?.has(entry.id) ?? false;
+      let matchedThisFilter =
+        idx.entryIdsByKeyAndValue.get(`${f.key}:${f.value}`)?.has(entry.id) ?? false;
 
       if (!matchedThisFilter && f.key === 'supplierId') {
         const linkedBes = idx.supplierToBeIds.get(f.value);
         if (linkedBes) {
           for (const be of linkedBes) {
-            if (idx.beIdToSuppliers.get(be)?.size === 1 && idx.entryIdsByKeyAndValue.get(`beId:${be}`)?.has(entry.id)) {
+            if (
+              idx.beIdToSuppliers.get(be)?.size === 1 &&
+              idx.entryIdsByKeyAndValue.get(`beId:${be}`)?.has(entry.id)
+            ) {
               matchedThisFilter = true;
               break;
             }
@@ -1242,14 +1684,14 @@ export class LogAnalyzerService {
     }
 
     const directMatches = entries.filter(
-      (e) => this.doesEntryMatchActiveContext(e) || e.level === 'ERROR' || e.level === 'FATAL'
+      (e) => this.doesEntryMatchActiveContext(e) || e.level === 'ERROR' || e.level === 'FATAL',
     );
     return directMatches.length > 0 ? directMatches : entries;
   }
 
   toggleContextLineScope(): void {
     this.contextFilterLineScope.update((curr) =>
-      curr === 'matching_lines' ? 'full_trace' : 'matching_lines'
+      curr === 'matching_lines' ? 'full_trace' : 'matching_lines',
     );
   }
 
@@ -1409,7 +1851,7 @@ export class LogAnalyzerService {
           t.asyncIds?.some((a) => a.toLowerCase().includes(q)) ||
           t.threadNames?.some((th) => th.toLowerCase().includes(q)) ||
           t.services.some((s) => s.toLowerCase().includes(q)) ||
-          t.entries.some((e) => e.message.toLowerCase().includes(q))
+          t.entries.some((e) => e.message.toLowerCase().includes(q)),
       )
       .slice(0, 15);
   }
@@ -1456,28 +1898,59 @@ export class LogAnalyzerService {
     }
   }
 
-  private onAnalysisComplete(report: AnalysisReport): void {
-    this.activeSupplierFilter.set(null);
-    this.activeContextFilters.set({});
-    this.contextFilterLineScope.set('matching_lines');
+  private onAnalysisComplete(report: AnalysisReport, opts?: { liveIncremental?: boolean }): void {
     this.report.set(report);
     this.status.set('ready');
     this.progress.set(100);
-    this.progressMessage.set('Ready');
-    this.isIngestionModalOpen.set(false);
+    this.progressMessage.set(opts?.liveIncremental ? 'Live stream updated' : 'Ready');
 
-    // Auto-select primary multi-service trace (or top N+1 / error trace)
-    if (report.traces.length > 0) {
-      const multiHopTrace = report.traces.find((t) => t.services.length > 1);
-      const topN1Trace = report.traces.find((t) => t.hasN1);
-      const targetId = multiHopTrace ? multiHopTrace.traceId : (topN1Trace ? topN1Trace.traceId : report.traces[0].traceId);
-      this.selectedTraceId.set(targetId);
-      this.crossFileTraceId.set(targetId);
+    if (!opts?.liveIncremental) {
+      this.activeIssueFilterId.set(null);
+      this.selectedIssueId.set(report.issueGroups?.[0]?.id ?? null);
+      this.activeSupplierFilter.set(null);
+      this.activeContextFilters.set({});
+      this.contextFilterLineScope.set('matching_lines');
+      this.isIngestionModalOpen.set(false);
+      this.liveEntryCursor = 0;
+
+      if (report.traces.length > 0) {
+        const multiHopTrace = report.traces.find((t) => t.services.length > 1);
+        const topN1Trace = report.traces.find((t) => t.hasN1);
+        const errTrace = report.traces.find((t) => t.criticalCount > 0);
+        const targetId = multiHopTrace
+          ? multiHopTrace.traceId
+          : topN1Trace
+            ? topN1Trace.traceId
+            : errTrace
+              ? errTrace.traceId
+              : report.traces[0].traceId;
+        this.selectedTraceId.set(targetId);
+        this.crossFileTraceId.set(targetId);
+      }
+      if (this.scopedFilter()) {
+        this.activeView.set('scoped');
+      }
+      this.autoSaveSession();
+
+      const traceIdByEntry = new Map<string, string>();
+      for (const t of report.traces) {
+        for (const e of t.entries) traceIdByEntry.set(e.id, t.traceId);
+      }
+      const allEntries: LogEntry[] = [];
+      for (const t of report.traces) allEntries.push(...t.entries);
+      if (report.untracedEntries?.length) allEntries.push(...report.untracedEntries);
+      this.criticalRadar.resetProcessedForFullReanalyze();
+      this.criticalRadar.ingestEntries(allEntries, traceIdByEntry);
+    } else {
+      if (!this.selectedTraceId() && report.traces.length > 0) {
+        this.selectedTraceId.set(report.traces[0].traceId);
+        this.crossFileTraceId.set(report.traces[0].traceId);
+      }
+      if (!this.selectedIssueId() && report.issueGroups?.[0]) {
+        this.selectedIssueId.set(report.issueGroups[0].id);
+      }
+      this.autoSaveSession();
     }
-    if (this.scopedFilter()) {
-      this.activeView.set('scoped');
-    }
-    this.autoSaveSession();
   }
 
   private formatBytes(bytes: number): string {

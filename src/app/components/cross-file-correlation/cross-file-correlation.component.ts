@@ -659,9 +659,6 @@ export class CrossFileCorrelationComponent {
     this.analyzer.removeUploadedFile(id);
   }
 
-  loadDemoFiles(): void {
-    this.analyzer.loadMultiServiceDemo();
-  }
 
   getTraceHealth(trace: Trace): { label: string; badgeClass: string; icon: string } {
     const diag = this.diagnosticSummary();

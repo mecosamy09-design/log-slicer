@@ -1,0 +1,590 @@
+<div class="ig-root">
+  <!-- Top Action & Filter Toolbar -->
+  <div class="ig-toolbar">
+    <div class="ig-toolbar-left">
+      <div class="ig-heading-group">
+        <span class="ig-icon-badge">
+          <mat-icon>bug_report</mat-icon>
+        </span>
+        <div class="ig-heading-copy">
+          <div class="ig-title-row">
+            <h2 class="ig-title">Grouped Issues</h2>
+            <span class="ig-cluster-pill font-mono tabular-nums">
+              {{ allIssues().length }} {{ allIssues().length === 1 ? 'issue' : 'issues' }}
+            </span>
+            @if (totalOccurrences() > 0) {
+              <span class="ig-events-sub font-mono tabular-nums">
+                {{ totalOccurrences().toLocaleString() }} total events · {{ affectedTracesCount() }}
+                {{ affectedTracesCount() === 1 ? 'trace' : 'traces' }}
+              </span>
+            }
+          </div>
+        </div>
+      </div>
+
+      @if (analyzer.activeIssueFilter(); as activeFilter) {
+        <div class="ig-active-filter-chip">
+          <span class="ig-active-dot"></span>
+          <span class="ig-active-label"
+            >Timeline filtered:
+            <strong class="font-mono">{{ activeFilter.exceptionType }}</strong></span
+          >
+          <button
+            type="button"
+            class="ig-clear-active-btn btn-tactile"
+            (click)="analyzer.clearIssueGroupFilter()"
+            matTooltip="Clear timeline issue filter"
+            aria-label="Clear timeline issue filter"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+      }
+    </div>
+
+    <div class="ig-toolbar-controls">
+      <!-- Search Input -->
+      <div class="ig-search-box">
+        <mat-icon class="ig-search-icon">search</mat-icon>
+        <input
+          type="text"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          placeholder="Search exception, message, frame, traceId, thread…"
+          class="ig-search-input"
+          aria-label="Search grouped issues"
+        />
+        @if (searchQuery()) {
+          <button
+            type="button"
+            class="ig-search-clear"
+            (click)="searchQuery.set('')"
+            aria-label="Clear issue search"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        }
+      </div>
+
+      <!-- Scope Segmented Pills -->
+      <div class="ig-segmented" role="group" aria-label="Issue scope filter">
+        <button
+          type="button"
+          class="ig-seg-btn btn-tactile"
+          [class.active]="scopeFilter() === 'all'"
+          (click)="scopeFilter.set('all')"
+        >
+          All
+        </button>
+        <button
+          type="button"
+          class="ig-seg-btn btn-tactile"
+          [class.active]="scopeFilter() === 'root_cause'"
+          (click)="scopeFilter.set('root_cause')"
+        >
+          Root Cause
+        </button>
+        <button
+          type="button"
+          class="ig-seg-btn btn-tactile"
+          [class.active]="scopeFilter() === 'recurring'"
+          (click)="scopeFilter.set('recurring')"
+        >
+          Recurring (2+)
+        </button>
+      </div>
+
+      <!-- Service Filter -->
+      @if (affectedServices().length > 1) {
+        <select
+          class="ig-select"
+          [ngModel]="selectedService()"
+          (ngModelChange)="selectedService.set($event)"
+          aria-label="Filter issues by service"
+        >
+          <option value="all">All Services ({{ affectedServices().length }})</option>
+          @for (svc of affectedServices(); track svc) {
+            <option [value]="svc">{{ svc }}</option>
+          }
+        </select>
+      }
+
+      <!-- Sort Mode -->
+      <select
+        class="ig-select"
+        [ngModel]="sortMode()"
+        (ngModelChange)="sortMode.set($event)"
+        aria-label="Sort grouped issues"
+      >
+        <option value="occurrences">Most Occurrences</option>
+        <option value="recent">Latest Seen</option>
+        <option value="traces">Most Traces</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Empty States -->
+  @if (allIssues().length === 0) {
+    <div class="ig-empty-state">
+      <div class="ig-empty-icon-wrap is-healthy">
+        <mat-icon>verified</mat-icon>
+      </div>
+      <h3 class="ig-empty-title">Zero Error Issues Detected</h3>
+      <p class="ig-empty-desc">
+        No <code>ERROR</code> or <code>FATAL</code> entries were found across the loaded log files.
+      </p>
+    </div>
+  } @else if (filteredIssues().length === 0) {
+    <div class="ig-empty-state">
+      <div class="ig-empty-icon-wrap">
+        <mat-icon>filter_list_off</mat-icon>
+      </div>
+      <h3 class="ig-empty-title">No Matching Issues</h3>
+      <p class="ig-empty-desc">
+        None of the {{ allIssues().length }} grouped issues match the active search or filter
+        criteria.
+      </p>
+      <button
+        type="button"
+        class="ig-reset-btn btn-tactile"
+        (click)="searchQuery.set(''); selectedService.set('all'); scopeFilter.set('all')"
+      >
+        Reset Issue Filters
+      </button>
+    </div>
+  } @else {
+    <mat-drawer-container class="ig-drawer-container" [hasBackdrop]="false" autosize>
+      <mat-drawer-content class="ig-drawer-content">
+        <!-- Column Header Row -->
+        <div class="ig-table-head">
+          <span class="col-issue">Issue &amp; Fingerprint Anchor</span>
+          <span class="col-services">Services</span>
+          <span class="col-events">Events</span>
+          <span class="col-traces">Traces / Threads</span>
+          <span class="col-seen">Latest Seen</span>
+          <span class="col-actions">Actions</span>
+        </div>
+
+        <!-- 10-Row Paginated List + Collapsible Stack Rows -->
+        <div class="ig-table-body custom-scrollbar">
+          @for (issue of pagedIssues(); track trackIssue($index, issue)) {
+            <div class="ig-item" [class.is-expanded]="isExpanded(issue)">
+              <div
+                class="ig-row"
+                [class.is-selected]="
+                  selectedIssue()?.id === issue.id || analyzer.activeIssueFilterId() === issue.id
+                "
+                (click)="onIssueRowClick(issue)"
+                tabindex="0"
+                role="button"
+                (keydown.enter)="onIssueRowClick(issue)"
+                [attr.aria-label]="
+                  'Filter timeline by ' +
+                  issue.exceptionType +
+                  ' (' +
+                  issue.occurrences +
+                  ' occurrences)'
+                "
+              >
+                <!-- Left Severity Accent Bar -->
+                <span class="ig-row-accent" [class.is-cascading]="issue.isCascading"></span>
+
+                <!-- Column 1: Exception Type, Normalized Message & Top Application Frame / Logger -->
+                <div class="col-issue">
+                  <div class="ig-issue-headline">
+                    <span
+                      class="ig-exception-chip font-mono"
+                      [class.is-cascading]="issue.isCascading"
+                    >
+                      {{ issue.exceptionType }}
+                    </span>
+                    @if (issue.errorId) {
+                      <span class="ig-error-id-tag font-mono">errorId={{ issue.errorId }}</span>
+                    }
+                    @if (issue.isCascading) {
+                      <span class="ig-cascading-tag">Cascading</span>
+                    }
+                    <span class="ig-norm-msg" [title]="issue.sampleMessage">
+                      {{ issue.normalizedMessage || issue.sampleMessage }}
+                    </span>
+                    @if (hasExpandableDetails(issue)) {
+                      <button
+                        type="button"
+                        class="ig-expand-chip btn-tactile"
+                        [class.open]="isExpanded(issue)"
+                        [attr.aria-expanded]="isExpanded(issue)"
+                        (click)="toggleIssueExpand(issue, $event)"
+                      >
+                        <mat-icon class="ig-expand-chev">expand_more</mat-icon>
+                        <span>{{ isExpanded(issue) ? 'Show less' : 'Show more' }}</span>
+                        @if (!isExpanded(issue) && stackLineCount(issue) > 0) {
+                          <span class="ig-expand-count">+{{ stackLineCount(issue) }}</span>
+                        }
+                      </button>
+                    }
+                  </div>
+
+                  <div class="ig-issue-subline">
+                    @if (issue.topFrame) {
+                      <span class="ig-frame-loc font-mono" [title]="issue.topFrame">
+                        <mat-icon class="ig-sub-icon">code</mat-icon>
+                        {{ issue.topFrame }}
+                      </span>
+                    } @else if (issue.logger) {
+                      <span class="ig-frame-loc font-mono" [title]="issue.logger">
+                        <mat-icon class="ig-sub-icon">terminal</mat-icon>
+                        {{ issue.logger }}
+                      </span>
+                    }
+                    <span class="ig-file-loc font-mono">
+                      {{ issue.representativeEntry.sourceFile || 'log' }}:L{{
+                        issue.representativeEntry.lineNumber
+                      }}
+                    </span>
+                  </div>
+                </div>
+
+                <!-- Column 2: Affected Microservices -->
+                <div class="col-services">
+                  <div class="ig-svc-list">
+                    @for (svc of issue.services.slice(0, 2); track svc) {
+                      <span class="ig-svc-pill" [title]="svc">{{ svc }}</span>
+                    }
+                    @if (issue.services.length > 2) {
+                      <span class="ig-svc-more font-mono">+{{ issue.services.length - 2 }}</span>
+                    }
+                  </div>
+                </div>
+
+                <!-- Column 3: Occurrence Count -->
+                <div class="col-events">
+                  <span
+                    class="ig-occurrences-badge font-mono tabular-nums"
+                    [class.is-high]="issue.occurrences > 1"
+                  >
+                    {{ issue.occurrences.toLocaleString() }}×
+                  </span>
+                </div>
+
+                <!-- Column 4: Affected Traces & Threads -->
+                <div class="col-traces">
+                  <span
+                    class="ig-trace-stat font-mono tabular-nums"
+                    [title]="issue.traceIds.join(', ')"
+                  >
+                    {{ issue.traceIds.length }}
+                    {{ issue.traceIds.length === 1 ? 'trace' : 'traces' }}
+                  </span>
+                  @if (issue.threadNames.length > 0) {
+                    <span class="ig-thread-stat font-mono" [title]="issue.threadNames.join(', ')">
+                      {{ issue.threadNames.length }}
+                      {{ issue.threadNames.length === 1 ? 'thread' : 'threads' }}
+                    </span>
+                  }
+                </div>
+
+                <!-- Column 5: Latest Timestamp -->
+                <div class="col-seen">
+                  <span
+                    class="ig-time-primary font-mono tabular-nums"
+                    [title]="issue.lastSeen || ''"
+                  >
+                    {{ formatTime(issue.lastSeen) }}
+                  </span>
+                  @if (issue.firstSeen && issue.firstSeen !== issue.lastSeen) {
+                    <span
+                      class="ig-time-first font-mono tabular-nums"
+                      [title]="'First seen: ' + issue.firstSeen"
+                    >
+                      first {{ formatTime(issue.firstSeen) }}
+                    </span>
+                  }
+                </div>
+
+                <!-- Column 6: Actions (Diagnose with AI & Details Drawer) -->
+                <div class="col-actions" (click)="$event.stopPropagation()">
+                  <button
+                    type="button"
+                    class="ig-ai-btn btn-tactile"
+                    (click)="diagnoseWithAi(issue, $event)"
+                    [matTooltip]="
+                      'Diagnose grouped issue (' + issue.occurrences + ' occurrences) with AI'
+                    "
+                  >
+                    <mat-icon class="ig-ai-icon">auto_awesome</mat-icon>
+                    <span>Diagnose with AI</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="ig-icon-action-btn btn-tactile"
+                    (click)="inspectIssueDetails(issue, $event)"
+                    matTooltip="Inspect occurrences & normalized fingerprint"
+                    aria-label="Inspect issue details"
+                  >
+                    <mat-icon>chevron_right</mat-icon>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Inline expansion: full message + representative stack trace -->
+              @if (isExpanded(issue)) {
+                <div class="ig-expand-panel" (click)="$event.stopPropagation()">
+                  <div class="ig-expand-msg font-mono">{{ issue.representativeEntry.message }}</div>
+                  @if (stackLineCount(issue) > 0) {
+                    <pre class="ig-expand-stack font-mono">{{
+                      issue.representativeEntry.rawLines.join('\n')
+                    }}</pre>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+          <!-- 10-Row Pagination Footer -->
+          @if (filteredIssues().length > 0) {
+            <div class="ig-pagination">
+              <div class="ig-page-meta">
+                <label class="ig-page-size">
+                  <span>Rows per page</span>
+                  <select
+                    class="ig-page-size-select font-mono tabular-nums"
+                    [value]="pageSize()"
+                    (change)="onPageSizeChange($event)"
+                    aria-label="Issues per page"
+                  >
+                    @for (size of pageSizeOptions; track size) {
+                      <option [value]="size">{{ size }}</option>
+                    }
+                  </select>
+                </label>
+                <span class="ig-page-info font-mono tabular-nums">
+                  Showing {{ pageRangeStart() }}–{{ pageRangeEnd() }} of
+                  {{ filteredIssues().length }} issues
+                </span>
+              </div>
+              <div class="ig-page-controls">
+                <button
+                  type="button"
+                  class="ig-page-nav btn-tactile"
+                  [disabled]="page() === 0"
+                  (click)="prevPage()"
+                  aria-label="Previous page"
+                >
+                  <mat-icon>chevron_left</mat-icon>
+                  <span>Prev</span>
+                </button>
+
+                @for (p of pageNumbers(); track p) {
+                  @if (p === 'ellipsis') {
+                    <span class="ig-page-ellipsis">…</span>
+                  } @else {
+                    <button
+                      type="button"
+                      class="ig-page-pill btn-tactile tabular-nums font-mono"
+                      [class.active]="page() === p"
+                      (click)="page.set(p)"
+                      [attr.aria-label]="'Page ' + (p + 1)"
+                    >
+                      {{ p + 1 }}
+                    </button>
+                  }
+                }
+
+                <button
+                  type="button"
+                  class="ig-page-nav btn-tactile"
+                  [disabled]="page() >= totalPages() - 1"
+                  (click)="nextPage()"
+                  aria-label="Next page"
+                >
+                  <span>Next</span>
+                  <mat-icon>chevron_right</mat-icon>
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      </mat-drawer-content>
+
+      <!-- Right-Side Issue Cluster Inspector Drawer -->
+      <mat-drawer
+        mode="over"
+        position="end"
+        class="ig-inspector-drawer"
+        [opened]="selectedIssue() !== null"
+        (closedStart)="closeInspector()"
+      >
+        @if (selectedIssue(); as issue) {
+          <div class="ig-drawer-shell">
+            <div class="ig-drawer-header">
+              <div class="ig-drawer-title-wrap">
+                <span class="ig-exception-chip font-mono">{{ issue.exceptionType }}</span>
+                <span class="ig-occurrences-badge font-mono tabular-nums is-high">
+                  {{ issue.occurrences }}
+                  {{ issue.occurrences === 1 ? 'occurrence' : 'occurrences' }}
+                </span>
+              </div>
+              <button
+                mat-icon-button
+                type="button"
+                (click)="closeInspector()"
+                aria-label="Close issue inspector"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            </div>
+
+            <div class="ig-drawer-headline">
+              {{ issue.normalizedMessage || issue.sampleMessage }}
+            </div>
+
+            <!-- Primary CTA Strip -->
+            <div class="ig-drawer-cta-row">
+              <button
+                type="button"
+                class="ig-drawer-primary-ai btn-tactile"
+                (click)="diagnoseWithAi(issue)"
+              >
+                <mat-icon>auto_awesome</mat-icon>
+                <span>Diagnose with AI</span>
+              </button>
+
+              <button
+                type="button"
+                class="ig-drawer-secondary-btn btn-tactile"
+                (click)="jumpToTimeline(issue)"
+              >
+                <mat-icon>view_timeline</mat-icon>
+                <span>Filter in Timeline ({{ issue.traceIds.length }})</span>
+              </button>
+
+              <button
+                type="button"
+                class="ig-drawer-secondary-btn btn-tactile"
+                (click)="copyFingerprint(issue)"
+              >
+                <mat-icon>{{
+                  copiedFingerprintId() === issue.id ? 'check' : 'fingerprint'
+                }}</mat-icon>
+                <span>{{
+                  copiedFingerprintId() === issue.id ? 'Copied' : 'Copy Fingerprint'
+                }}</span>
+              </button>
+            </div>
+
+            <!-- Issue Cluster Metadata -->
+            <div class="ig-drawer-section">
+              <div class="ig-section-label">Cluster Telemetry &amp; Fingerprint</div>
+              <dl class="ig-meta-grid">
+                <dt>Issue ID</dt>
+                <dd class="font-mono">{{ issue.id }}</dd>
+
+                <dt>Services</dt>
+                <dd>{{ issue.services.join(', ') }}</dd>
+
+                @if (issue.topFrame) {
+                  <dt>Top Frame</dt>
+                  <dd class="font-mono">{{ issue.topFrame }}</dd>
+                }
+                @if (issue.logger) {
+                  <dt>Logger</dt>
+                  <dd class="font-mono">{{ issue.logger }}</dd>
+                }
+                @if (issue.errorId) {
+                  <dt>Error ID</dt>
+                  <dd class="font-mono">{{ issue.errorId }}</dd>
+                }
+
+                <dt>First Seen</dt>
+                <dd class="font-mono">{{ issue.firstSeen || '—' }}</dd>
+
+                <dt>Latest Seen</dt>
+                <dd class="font-mono">{{ issue.lastSeen || '—' }}</dd>
+
+                <dt>Sample Line</dt>
+                <dd class="font-mono">{{ issue.sampleMessage }}</dd>
+              </dl>
+            </div>
+
+            <!-- Affected Occurrences (Click any to jump directly to traceId / threadId in timeline) -->
+            <div class="ig-drawer-section">
+              <div class="ig-section-label">
+                Affected Traces &amp; Threads ({{ issue.lineReferences.length }})
+              </div>
+              <div class="ig-occurrences-list">
+                @for (ref of issue.lineReferences.slice(0, 25); track ref.entryId) {
+                  <button
+                    type="button"
+                    class="ig-occ-item btn-tactile"
+                    (click)="jumpToTimeline(issue, ref, $event)"
+                    matTooltip="Jump to this entry in Waterfall Explorer"
+                  >
+                    <div class="ig-occ-left">
+                      <span class="ig-occ-trace font-mono">{{ ref.traceId }}</span>
+                      @if (ref.threadName) {
+                        <span class="ig-occ-thread font-mono">[{{ ref.threadName }}]</span>
+                      }
+                    </div>
+                    <div class="ig-occ-right">
+                      <span class="ig-occ-loc font-mono"
+                        >{{ ref.sourceFile }}:L{{ ref.lineNumber }}</span
+                      >
+                      <span class="ig-occ-time font-mono tabular-nums">{{
+                        formatTime(ref.timestamp)
+                      }}</span>
+                      <mat-icon class="ig-occ-jump-icon">open_in_new</mat-icon>
+                    </div>
+                  </button>
+                }
+              </div>
+            </div>
+
+            <!-- Representative Stack Trace -->
+            <div class="ig-drawer-section">
+              <div class="ig-section-label">Representative Stack Trace</div>
+              @if (selectedCleanedStack(); as cleaned) {
+                @if (cleaned.deepestCauseHeader) {
+                  <div class="ig-deepest-cause font-mono">
+                    {{ cleaned.deepestCauseHeader }}
+                  </div>
+                }
+                <div class="ig-stack-box font-mono">
+                  @for (grp of cleaned.groups; track $index; let gIdx = $index) {
+                    @if (grp.isAppGroup) {
+                      @for (frame of grp.frames; track $index) {
+                        <div class="ig-frame-line is-app">{{ frame.raw }}</div>
+                      }
+                    } @else {
+                      <button
+                        type="button"
+                        class="ig-fw-toggle font-mono"
+                        (click)="toggleFrameworkGroup(issue.id + ':' + gIdx)"
+                      >
+                        <mat-icon>{{
+                          isFrameworkExpanded(issue.id + ':' + gIdx) ? 'expand_less' : 'expand_more'
+                        }}</mat-icon>
+                        <span>{{ grp.frames.length }} framework frames</span>
+                      </button>
+                      @if (isFrameworkExpanded(issue.id + ':' + gIdx)) {
+                        @for (frame of grp.frames; track $index) {
+                          <div class="ig-frame-line is-fw">{{ frame.raw }}</div>
+                        }
+                      }
+                    }
+                  }
+                </div>
+              } @else {
+                <pre class="ig-raw-pre font-mono">{{
+                  issue.representativeEntry.rawLines.length
+                    ? issue.representativeEntry.rawLines.join('\n')
+                    : issue.representativeEntry.message
+                }}</pre>
+              }
+            </div>
+          </div>
+        }
+      </mat-drawer>
+    </mat-drawer-container>
+  }
+</div>

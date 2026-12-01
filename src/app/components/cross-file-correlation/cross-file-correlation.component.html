@@ -31,16 +31,6 @@
       <div class="header-actions">
         <button
           type="button"
-          (click)="loadDemoFiles()"
-          class="demo-load-btn btn-tactile"
-          matTooltip="Load 4-service Sleuth demo logs"
-        >
-          <mat-icon>science</mat-icon>
-          <span>Load Sleuth Demo</span>
-        </button>
-
-        <button
-          type="button"
           (click)="triggerFileInput()"
           class="add-files-btn btn-tactile"
         >
@@ -104,7 +94,7 @@
           </div>
         } @empty {
           <div class="no-files-notice">
-            <span>Drop .log files here or load the Sleuth demo to inspect multi-service flows.</span>
+            <span>Drop .log files here or use <strong>Add Log Files</strong> to inspect multi-service flows.</span>
           </div>
         }
       </div>
@@ -119,13 +109,6 @@
             <strong class="monospace-filter-name font-mono">{{ analyzer.selectedFileFilter() }}</strong>
           </span>
         </div>
-        <button
-          type="button"
-          (click)="analyzer.resetFileFilter()"
-          class="clear-file-filter-btn btn-tactile"
-        >
-          Show All Files
-        </button>
       </div>
     }
   </section>
@@ -366,17 +349,6 @@
                 }
               </button>
             }
-
-            <button
-              mat-flat-button
-              color="primary"
-              type="button"
-              (click)="diagnoseCorrelationTrace(corr.trace)"
-              class="issue-ai-btn btn-tactile"
-            >
-              <mat-icon>auto_awesome</mat-icon>
-              <span>Diagnose Root Cause</span>
-            </button>
           </div>
         </div>
 
@@ -806,12 +778,7 @@
 
       <div class="cards-grid">
         @for (tf of corr.touchedFiles; track tf.fileName) {
-          <div
-            class="file-stat-card btn-tactile"
-            [class.card-selected-file]="activeFileStreamTab() === tf.fileName"
-            (click)="setStreamFileTab(tf.fileName)"
-            matTooltip="Filter event stream to {{ tf.fileName }}"
-          >
+          <div class="file-stat-card">
             <div
               class="status-indicator-strip"
               [class.indicator-danger]="tf.hasN1"

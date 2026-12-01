@@ -465,7 +465,9 @@
 }
 
 .code-badge,
-.server-badge {
+.server-badge,
+.healthy-badge,
+.mixed-badge {
   height: 24px;
   padding: 0 9px;
   border-radius: var(--radius-pill);
@@ -478,13 +480,23 @@
 }
 
 .code-badge {
-  background-color: var(--badge-healthy-bg);
-  color: var(--badge-healthy-text);
+  background-color: var(--color-primary-light);
+  color: var(--color-primary);
 }
 
 .server-badge {
   background-color: var(--badge-critical-bg);
   color: var(--badge-critical-text);
+}
+
+.healthy-badge {
+  background-color: var(--badge-healthy-bg);
+  color: var(--badge-healthy-text);
+}
+
+.mixed-badge {
+  background-color: var(--severity-warn-bg);
+  color: var(--severity-warn-text);
 }
 
 .badge-dot {
@@ -493,8 +505,10 @@
   border-radius: var(--radius-pill);
 }
 
-.code-dot { background-color: var(--badge-healthy-text); }
+.code-dot { background-color: var(--color-primary); }
 .server-dot { background-color: var(--badge-critical-text); }
+.healthy-dot { background-color: var(--badge-healthy-text); }
+.mixed-dot { background-color: var(--severity-warn-text); }
 
 .origin-box {
   display: flex;

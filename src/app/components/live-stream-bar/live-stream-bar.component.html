@@ -1,0 +1,270 @@
+<div class="live-bar-root" [class.is-connected]="live.status() === 'connected' || live.status() === 'paused'">
+  <div class="live-bar-toggle-row">
+    <button type="button" class="live-bar-toggle btn-tactile" (click)="toggleExpanded()" aria-label="Toggle Live Log Stream Bar">
+      <mat-icon class="live-pulse-icon" [class.active]="live.status() === 'connected'">
+        {{ live.status() === 'connected' ? 'sensors' : live.status() === 'paused' ? 'pause_circle' : 'sensors_off' }}
+      </mat-icon>
+      <span class="live-bar-label">{{ i18n.t('liveStream') }}</span>
+
+      @if (live.status() === 'connected' || live.status() === 'paused') {
+        <span class="live-status-pill" [class.paused]="live.status() === 'paused'">
+          <span class="live-dot" [class.pulsing]="live.status() === 'connected'"></span>
+          {{ live.status() === 'paused' ? i18n.t('liveStreamPaused') : i18n.t('liveStreamLive') }}
+        </span>
+        <span class="live-lines-count font-mono tabular-nums">
+          {{ live.linesReceived() }} lines ({{ formatBytes(live.bytesReceived()) }})
+        </span>
+        @if (live.currentBatchCount() > 0) {
+          <span class="live-batch-pill font-mono tabular-nums">
+            <span class="live-new-dot"></span>
+            {{ live.currentBatchCount() }} {{ i18n.t('newBadge') }}
+          </span>
+        }
+        @if (live.isSimulating()) {
+          <span class="sim-badge font-mono">SIMULATION</span>
+        }
+      } @else if (live.status() === 'connecting') {
+        <span class="live-status-pill connecting">Connecting...</span>
+      } @else if (live.status() === 'error') {
+        <span class="live-status-pill error">Stream Error</span>
+      }
+
+      <mat-icon class="expand-chevron" [class.rotated]="expanded()">expand_more</mat-icon>
+    </button>
+
+    <!-- Quick action buttons only while collapsed; expanded panel owns the controls -->
+    @if (!expanded() && (live.status() === 'connected' || live.status() === 'paused')) {
+      <div class="live-quick-controls">
+        <button
+          type="button"
+          class="quick-ctrl-btn btn-tactile"
+          (click)="togglePause()"
+          [matTooltip]="live.status() === 'paused' ? i18n.t('resume') : i18n.t('pause')"
+        >
+          <mat-icon class="sm-icon">{{ live.status() === 'paused' ? 'play_arrow' : 'pause' }}</mat-icon>
+        </button>
+        <button
+          type="button"
+          class="quick-ctrl-btn btn-tactile disconnect-btn"
+          (click)="disconnect()"
+          [matTooltip]="i18n.t('disconnect')"
+        >
+          <mat-icon class="sm-icon">stop</mat-icon>
+        </button>
+      </div>
+    }
+  </div>
+
+  @if (expanded()) {
+    <div class="live-panel animate-tab-enter">
+      <div class="live-panel-row">
+        <div class="input-group">
+          <select
+            class="transport-select"
+            [ngModel]="transportDraft()"
+            (ngModelChange)="transportDraft.set($event)"
+            aria-label="Stream Transport Protocol"
+          >
+            <option value="auto">{{ i18n.t('autoTransport') }}</option>
+            <option value="websocket">{{ i18n.t('wsTransport') }}</option>
+            <option value="sse">{{ i18n.t('sseTransport') }}</option>
+            <option value="http">{{ i18n.t('httpTransport') }}</option>
+          </select>
+
+          <input
+            type="url"
+            class="endpoint-input focus-halo font-mono"
+            [placeholder]="i18n.t('liveUrlPlaceholder')"
+            [ngModel]="urlDraft()"
+            (ngModelChange)="urlDraft.set($event)"
+            (keyup.enter)="connect()"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Live Stream URL"
+          />
+        </div>
+
+        <div class="btn-group">
+          @if (live.status() === 'disconnected' || live.status() === 'error') {
+            <button
+              type="button"
+              mat-flat-button
+              color="primary"
+              class="live-action-btn btn-tactile"
+              (click)="connect()"
+            >
+              <mat-icon>play_arrow</mat-icon>
+              <span>{{ i18n.t('connect') }}</span>
+            </button>
+            <button
+              type="button"
+              class="live-clear-btn btn-tactile"
+              (click)="clearUrl()"
+              matTooltip="Clear URL input and stream buffer"
+              [disabled]="!urlDraft() && live.linesReceived() === 0"
+            >
+              <mat-icon class="sm-icon">clear</mat-icon>
+              <span>{{ i18n.t('clear') }}</span>
+            </button>
+            <button
+              type="button"
+              class="live-sim-btn btn-tactile"
+              (click)="startSimulation()"
+              [matTooltip]="i18n.t('simulatedFeed')"
+            >
+              <mat-icon class="sm-icon">science</mat-icon>
+              <span>{{ i18n.t('simulatedFeed') }}</span>
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="live-secondary-btn btn-tactile"
+              (click)="togglePause()"
+            >
+              <mat-icon class="sm-icon">{{ live.status() === 'paused' ? 'play_arrow' : 'pause' }}</mat-icon>
+              <span>{{ live.status() === 'paused' ? i18n.t('resume') : i18n.t('pause') }}</span>
+            </button>
+            <button
+              type="button"
+              class="live-secondary-btn btn-tactile disconnect-btn"
+              (click)="disconnect()"
+            >
+              <mat-icon class="sm-icon">stop</mat-icon>
+              <span>{{ i18n.t('disconnect') }}</span>
+            </button>
+            <button
+              type="button"
+              class="live-clear-btn btn-tactile"
+              (click)="clearUrl()"
+              matTooltip="Clear URL input and stream buffer"
+            >
+              <mat-icon class="sm-icon">clear</mat-icon>
+              <span>{{ i18n.t('clear') }}</span>
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (live.lastError(); as err) {
+        <div class="live-error-banner animate-tab-enter">
+          <mat-icon class="sm-icon">error_outline</mat-icon>
+          <span class="live-error-text">{{ err }}</span>
+        </div>
+      }
+
+      @if (live.liveEntries().length > 0) {
+        <div class="live-feed-card animate-tab-enter">
+          <div class="live-feed-header">
+            <div class="live-feed-heading">
+              <mat-icon class="feed-heading-icon">view_stream</mat-icon>
+              <span class="live-feed-title">{{ i18n.t('liveLogs') }}</span>
+              <span class="live-feed-sort font-mono">{{ i18n.t('newestFirst') }}</span>
+            </div>
+            <div class="live-feed-meta font-mono tabular-nums">
+              <span>{{ live.liveEntries().length }} {{ i18n.t('liveRowsLabel') }}</span>
+              @if (live.currentBatchCount() > 0) {
+                <span class="live-feed-new-count">
+                  <span class="live-feed-new-dot"></span>
+                  {{ live.currentBatchCount() }} {{ i18n.t('newBadge') }}
+                </span>
+              }
+            </div>
+          </div>
+
+          <cdk-virtual-scroll-viewport itemSize="44" class="live-feed-viewport">
+            <div
+              *cdkVirtualFor="let row of live.liveEntries(); trackBy: live.trackByRowId"
+              class="live-feed-row"
+              [class.is-new-batch]="live.isRowNew(row)"
+              [class.row-level-error]="row.level === 'ERROR' || row.level === 'FATAL'"
+              [class.row-level-warn]="row.level === 'WARN'"
+              (click)="focusLiveRow(row)"
+              (keydown.enter)="focusLiveRow(row)"
+              [attr.role]="row.traceId ? 'button' : 'listitem'"
+              [attr.tabindex]="row.traceId ? 0 : null"
+            >
+              <span class="live-feed-time font-mono tabular-nums">{{ formatRowTime(row) }}</span>
+
+              <span
+                class="live-feed-level font-mono"
+                [class.level-error]="row.level === 'ERROR' || row.level === 'FATAL'"
+                [class.level-warn]="row.level === 'WARN'"
+                [class.level-info]="row.level === 'INFO'"
+              >
+                {{ row.level }}
+              </span>
+
+              <span class="live-feed-service">{{ row.service }}</span>
+
+              <span class="live-feed-message font-mono" [title]="row.rawLines.join('\n')">
+                {{ row.message }}
+              </span>
+
+              @if (row.rawLines.length > 1) {
+                <span
+                  class="live-stack-chip font-mono tabular-nums"
+                  [matTooltip]="row.rawLines.length - 1 + ' ' + i18n.t('stackLinesSuffix')"
+                >
+                  +{{ row.rawLines.length - 1 }}
+                </span>
+              }
+
+              @if (live.isRowNew(row)) {
+                <span class="live-new-pill">
+                  <span class="live-new-dot"></span>
+                  {{ i18n.t('newBadge') }}
+                </span>
+              }
+            </div>
+          </cdk-virtual-scroll-viewport>
+        </div>
+      }
+
+      <div class="live-panel-footer">
+        <span class="live-hint font-mono">
+          <mat-icon class="hint-icon">filter_alt</mat-icon>
+          {{ i18n.t('scopedFiltersLiveHint') }}
+        </span>
+
+        <div class="live-export-actions">
+          <span class="issues-buffer-pill font-mono tabular-nums">
+            Critical Issues File: {{ radar.totalCriticalIssues() }} recorded
+          </span>
+
+          <button
+            type="button"
+            class="live-text-btn btn-tactile"
+            (click)="downloadIssuesJsonl()"
+            [disabled]="radar.totalCriticalIssues() === 0"
+            matTooltip="Download recorded Critical Issues File (.jsonl)"
+          >
+            <mat-icon class="sm-icon">download</mat-icon>
+            <span>JSONL</span>
+          </button>
+
+          <button
+            type="button"
+            class="live-text-btn btn-tactile"
+            (click)="downloadIssuesLog()"
+            [disabled]="radar.totalCriticalIssues() === 0"
+            matTooltip="Download recorded Critical Issues File (.log)"
+          >
+            <mat-icon class="sm-icon">description</mat-icon>
+            <span>LOG</span>
+          </button>
+
+          <button
+            type="button"
+            class="live-text-btn btn-tactile clear-btn"
+            (click)="clearIssues()"
+            [disabled]="radar.totalCriticalIssues() === 0"
+            matTooltip="Clear Critical Issues File Buffer"
+          >
+            <mat-icon class="sm-icon">delete_outline</mat-icon>
+            <span>{{ i18n.t('clear') }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+</div>

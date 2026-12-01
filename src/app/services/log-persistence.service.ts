@@ -10,7 +10,7 @@ export interface PersistedSession {
   uploadedFiles: UploadedLogFile[];
   selectedTraceId: string | null;
   crossFileTraceId: string | null;
-  activeView: 'explorer' | 'crossfile' | 'scoped' | 'settings';
+  activeView: 'explorer' | 'crossfile' | 'issues' | 'scoped' | 'settings';
   noiseConfig?: NoiseFilterConfig;
   savedAt: number;
 }

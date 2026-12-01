@@ -1,0 +1,95 @@
+@if (radar.stripVisible()) {
+  <aside class="critical-strip animate-tab-enter" role="region" aria-label="Critical issues notifications">
+    <div class="strip-header">
+      <div class="strip-header-title-row">
+        <mat-icon class="strip-icon">crisis_alert</mat-icon>
+        <span class="strip-title">{{ i18n.t('criticalIssues') }}</span>
+        <span class="strip-count font-mono tabular-nums" [matTooltip]="'Recorded in Critical Issues File Buffer'">
+          {{ radar.totalCriticalIssues() }} {{ i18n.t('inIssuesFile') }}
+        </span>
+      </div>
+
+      <div class="strip-header-actions">
+        <button
+          type="button"
+          class="strip-tool-btn btn-tactile"
+          (click)="onDownloadFile($event)"
+          matTooltip="Download Critical Issues File (.jsonl)"
+          aria-label="Download issues file"
+        >
+          <mat-icon class="sm-icon">download</mat-icon>
+          <span class="btn-text">File</span>
+        </button>
+        <button
+          type="button"
+          class="strip-dismiss-btn"
+          (click)="radar.clearNotifications()"
+          matTooltip="Dismiss popup banner"
+          aria-label="Dismiss strip"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+    </div>
+
+    <div class="strip-scroll custom-scrollbar">
+      @for (n of radar.activeNotifications(); track n.notificationId) {
+        <div
+          class="strip-card btn-tactile"
+          [class.is-new]="n.isNewIssue"
+          [class.is-unread]="!n.record.isRead"
+          (click)="onCardClick(n.record)"
+          role="button"
+          tabindex="0"
+          [attr.aria-label]="'Inspect ' + n.record.issueName + ' from recorded file'"
+        >
+          <div class="strip-card-main">
+            <div class="strip-card-headline">
+              <span
+                class="level-pill"
+                [class.level-err]="n.record.level === 'ERROR' || n.record.level === 'FATAL'"
+                [class.level-warn]="n.record.level === 'WARN'"
+              >
+                {{ n.record.level }}
+              </span>
+              <span class="strip-issue-title font-mono">{{ n.record.issueName || n.record.exceptionType }}</span>
+              <span class="service-chip strip-svc-tag">{{ n.record.service }}</span>
+              <span class="strip-time-pill font-mono tabular-nums">{{ n.record.timestamp }}</span>
+              @if (n.record.occurrences > 1) {
+                <span class="strip-occ font-mono tabular-nums">×{{ n.record.occurrences }}</span>
+              }
+            </div>
+
+            <p class="strip-msg font-mono" [title]="n.record.sampleMessage">
+              {{ n.record.sanitizedMessage }}
+            </p>
+          </div>
+
+          <div class="strip-card-actions">
+            <button
+              type="button"
+              class="strip-action-btn btn-tactile"
+              matTooltip="Open exact issue from recorded file"
+              (click)="onInspect(n.record, $event)"
+              aria-label="Open issue from file"
+            >
+              <mat-icon>open_in_new</mat-icon>
+              <span>{{ i18n.t('inspectIssue') }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="strip-action-btn strip-ai-btn btn-tactile"
+              [matTooltip]="i18n.t('diagnoseWithAi')"
+              (click)="onDiagnose(n.record, $event)"
+              aria-label="Diagnose with AI"
+            >
+              <mat-icon>auto_awesome</mat-icon>
+              <span>AI</span>
+            </button>
+          </div>
+        </div>
+      }
+    </div>
+  </aside>
+}

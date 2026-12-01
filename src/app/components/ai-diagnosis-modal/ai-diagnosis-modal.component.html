@@ -232,16 +232,31 @@
         <div class="diag-block">
           <div class="classification-box">
             <span class="block-label">Type:</span>
-            @if (diag.type === 'CODE') {
-              <span class="code-badge">
-                <span class="badge-dot code-dot"></span>
-                <span>{{ i18n.t('codeIssue') }}</span>
-              </span>
-            } @else {
-              <span class="server-badge">
-                <span class="badge-dot server-dot"></span>
-                <span>{{ i18n.t('serverConfig') }}</span>
-              </span>
+            @switch (diag.type) {
+              @case ('NO_ISSUE') {
+                <span class="healthy-badge">
+                  <span class="badge-dot healthy-dot"></span>
+                  <span>{{ i18n.t('noIssue') }}</span>
+                </span>
+              }
+              @case ('CODE') {
+                <span class="code-badge">
+                  <span class="badge-dot code-dot"></span>
+                  <span>{{ i18n.t('codeIssue') }}</span>
+                </span>
+              }
+              @case ('SERVER_CONFIG') {
+                <span class="server-badge">
+                  <span class="badge-dot server-dot"></span>
+                  <span>{{ i18n.t('serverConfig') }}</span>
+                </span>
+              }
+              @default {
+                <span class="mixed-badge">
+                  <span class="badge-dot mixed-dot"></span>
+                  <span>{{ i18n.t('mixedIssue') }}</span>
+                </span>
+              }
             }
           </div>
 
@@ -320,7 +335,7 @@
             }
           </div>
 
-          @if (diag.fixCode) {
+          @if (diag.fixCode && diag.type === 'CODE') {
             <div class="patch-block patch-inline">
               <div class="patch-header">
                 <div class="patch-title-group">

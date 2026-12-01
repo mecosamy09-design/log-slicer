@@ -1,0 +1,33 @@
+<div
+  class="view-loader-overlay"
+  [class.closing]="closing()"
+  role="status"
+  aria-live="polite"
+  [attr.aria-label]="label()"
+>
+  <div class="view-loader-backdrop"></div>
+
+  <div class="view-loader-card">
+    <div class="view-loader-orb">
+      <div class="orb-ring" aria-hidden="true"></div>
+      <div class="orb-monogram" aria-hidden="true">
+        <mat-icon>insights</mat-icon>
+      </div>
+    </div>
+
+    <span class="view-loader-kicker overline">LogSlicer</span>
+
+    <span class="view-loader-title">
+      {{ i18n.t('openingView') }} {{ label() }}
+      <span class="view-loader-dots" aria-hidden="true">
+        <span></span>
+        <span></span>
+        <span></span>
+      </span>
+    </span>
+
+    <div class="view-loader-track" aria-hidden="true">
+      <div class="view-loader-fill"></div>
+    </div>
+  </div>
+</div>

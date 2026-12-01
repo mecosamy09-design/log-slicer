@@ -35,18 +35,13 @@ import {
 } from '../../models/log-entry.model';
 import {
   extractTraceDiagnosticSummary,
-  HttpRpcCall,
   parseCleanStackTrace,
   TraceDiagnosticSummary,
 } from '../../utils/trace-diagnostics';
+import { sortNewestFirst } from '../../utils/live-stream-order';
 
 export type SeverityFilterType =
-  | 'anomalies_only'
-  | 'all'
-  | 'errors_only'
-  | 'warnings_only'
-  | 'infos_only'
-  | 'latency_only';
+  'anomalies_only' | 'all' | 'errors_only' | 'warnings_only' | 'infos_only' | 'latency_only';
 
 export interface LogGridRow {
   stepIndex: number;
@@ -119,7 +114,11 @@ export class TraceExplorerComponent {
   readonly filteredRawEntries = computed<LogEntry[]>(() => {
     const trace = this.analyzer.selectedTrace();
     if (!trace) return [];
-    return this.analyzer.filterEntriesByActiveContext(trace.entries, trace.traceId);
+    const entries = this.analyzer.filterEntriesByActiveContext(trace.entries, trace.traceId);
+    if (trace.sourceFiles.includes('live-stream.log')) {
+      return sortNewestFirst(entries);
+    }
+    return entries;
   });
 
   // Feature 1: Signal-Only Default Timeline Mode ('signal' default vs 'all' raw logs)
@@ -127,7 +126,6 @@ export class TraceExplorerComponent {
 
   // Interaction Signals
   readonly activeTab = signal<'waterfall' | 'raw' | 'radar'>('waterfall');
-  readonly copiedTraceId = signal<string | null>(null);
   readonly copiedPayloadId = signal<string | null>(null);
   readonly copiedFix = signal<boolean>(false);
   readonly copiedAll = signal<boolean>(false);
@@ -142,9 +140,6 @@ export class TraceExplorerComponent {
 
   // Severity Filter
   readonly severityFilter = signal<SeverityFilterType>('anomalies_only');
-
-  // Feature 5: Active Selected Hop Filter
-  readonly activeHopFilter = signal<number | null>(null);
 
   // Feature 6: Right-Side Material Drawer for Inspecting Log Row
   readonly selectedLogEntry = signal<LogEntry | null>(null);
@@ -163,9 +158,11 @@ export class TraceExplorerComponent {
     'relativePercent',
     'service',
     'message',
-    'aiAction',
     'inspectAction',
   ];
+
+  /** Progressive disclosure: metric summary cards are visible on entry; can be collapsed via the controls bar */
+  readonly showMetricFilters = signal(true);
 
   // Cached Pretty Payloads to avoid re-formatting on every change detection
   private readonly prettyPayloadCache = new Map<string, string>();
@@ -188,31 +185,17 @@ export class TraceExplorerComponent {
         const ctxMatched = steps.filter(
           (s) =>
             this.analyzer.doesEntryMatchActiveContext(s.entry) ||
-            (s.burstEntries?.some((be) => this.analyzer.doesEntryMatchActiveContext(be)) ?? false) ||
-            (s.foldedEntries?.some((fe) => this.analyzer.doesEntryMatchActiveContext(fe)) ?? false) ||
+            (s.burstEntries?.some((be) => this.analyzer.doesEntryMatchActiveContext(be)) ??
+              false) ||
+            (s.foldedEntries?.some((fe) => this.analyzer.doesEntryMatchActiveContext(fe)) ??
+              false) ||
             s.entry.level === 'ERROR' ||
             s.entry.level === 'FATAL' ||
-            s.isRootCause
+            s.isRootCause,
         );
         if (ctxMatched.length > 0) {
           steps = ctxMatched;
         }
-      }
-    }
-
-    // Filter by Active Hop if clicked in Waterfall Hop Strip
-    const hopStep = this.activeHopFilter();
-    if (hopStep !== null) {
-      const diag = this.diagnosticSummary();
-      const targetCall = diag?.httpCalls.find((h) => h.step === hopStep);
-      if (targetCall) {
-        return steps.filter(
-          (s) =>
-            s.entry.lineNumber === targetCall.sourceLine ||
-            s.entry.lineNumber === targetCall.targetLine ||
-            s.entry.message.includes(targetCall.path) ||
-            s.entry.message.includes(targetCall.url)
-        );
       }
     }
 
@@ -221,17 +204,20 @@ export class TraceExplorerComponent {
     // 1. Check card-specific filters first
     if (filter === 'errors_only') {
       return steps.filter(
-        (s) => !s.isFoldedGroup && (s.entry.level === 'ERROR' || s.entry.level === 'FATAL')
+        (s) => !s.isFoldedGroup && (s.entry.level === 'ERROR' || s.entry.level === 'FATAL'),
       );
     }
     if (filter === 'warnings_only') {
       return steps.filter(
-        (s) => s.isFoldedGroup || s.isRepetitiveBurst || s.entry.level === 'WARN'
+        (s) => s.isFoldedGroup || s.isRepetitiveBurst || s.entry.level === 'WARN',
       );
     }
     if (filter === 'infos_only') {
       return steps.filter(
-        (s) => !s.isFoldedGroup && !s.isRepetitiveBurst && (s.entry.level === 'INFO' || s.entry.level === 'DEBUG' || s.entry.level === 'TRACE')
+        (s) =>
+          !s.isFoldedGroup &&
+          !s.isRepetitiveBurst &&
+          (s.entry.level === 'INFO' || s.entry.level === 'DEBUG' || s.entry.level === 'TRACE'),
       );
     }
     if (filter === 'latency_only') {
@@ -252,7 +238,8 @@ export class TraceExplorerComponent {
         if (s.isFoldedGroup || s.isRepetitiveBurst) return true;
         if (s.isRootCause || s.isCascadingError) return true;
         if (s.isSignalEntry) return true;
-        if (s.entry.level === 'ERROR' || s.entry.level === 'FATAL' || s.entry.level === 'WARN') return true;
+        if (s.entry.level === 'ERROR' || s.entry.level === 'FATAL' || s.entry.level === 'WARN')
+          return true;
         if (s.entry.isHttp || s.entry.isSql) return true;
         return false;
       });
@@ -323,7 +310,11 @@ export class TraceExplorerComponent {
     if (entry.rawLines && entry.rawLines.length > 1) {
       return parseCleanStackTrace(entry.rawLines);
     }
-    if (entry.message.includes('Exception') || entry.message.includes('Error:') || entry.message.includes('\tat ')) {
+    if (
+      entry.message.includes('Exception') ||
+      entry.message.includes('Error:') ||
+      entry.message.includes('\tat ')
+    ) {
       return parseCleanStackTrace(entry.message.split('\n'));
     }
     return null;
@@ -369,6 +360,10 @@ export class TraceExplorerComponent {
     });
   }
 
+  toggleMetricFilters(): void {
+    this.showMetricFilters.update((v) => !v);
+  }
+
   // Keyboard Shortcuts: '↑' / '↓' to glide, 'D' to diagnose, '/' to search, 'Esc' to close/collapse
   @HostListener('window:keydown', ['$event'])
   handleKeyDown(event: KeyboardEvent): void {
@@ -397,7 +392,12 @@ export class TraceExplorerComponent {
       } else if (this.expandedEntryIds().size > 0) {
         this.expandedEntryIds.set(new Set());
       }
-    } else if ((event.key === 'd' || event.key === 'D') && !isInput && !event.metaKey && !event.ctrlKey) {
+    } else if (
+      (event.key === 'd' || event.key === 'D') &&
+      !isInput &&
+      !event.metaKey &&
+      !event.ctrlKey
+    ) {
       event.preventDefault();
       const current = this.analyzer.selectedTrace();
       if (current) {
@@ -410,7 +410,6 @@ export class TraceExplorerComponent {
   setTimelineMode(mode: 'signal' | 'all'): void {
     this.timelineMode.set(mode);
     this.severityFilter.set('all');
-    this.activeHopFilter.set(null);
   }
 
   toggleTimelineMode(): void {
@@ -429,7 +428,10 @@ export class TraceExplorerComponent {
 
     // Locate the root cause row and inspect it in the right drawer
     const row = this.gridRowData().find(
-      (r) => r.isRootCause || (diag.rootCauseEntryId && r.id === diag.rootCauseEntryId) || (diag.failingLine && r.lineNumber === diag.failingLine)
+      (r) =>
+        r.isRootCause ||
+        (diag.rootCauseEntryId && r.id === diag.rootCauseEntryId) ||
+        (diag.failingLine && r.lineNumber === diag.failingLine),
     );
 
     if (row) {
@@ -443,22 +445,6 @@ export class TraceExplorerComponent {
         }
       }, 100);
     }
-  }
-
-  // Feature 5: Interactive Hop Filtering and Scrolling
-  filterByHop(call: HttpRpcCall): void {
-    if (this.activeHopFilter() === call.step) {
-      this.activeHopFilter.set(null);
-    } else {
-      this.activeHopFilter.set(call.step);
-      if (call.sourceLine) {
-        this.analyzer.navigateToLine(call.sourceLine);
-      }
-    }
-  }
-
-  clearHopFilter(): void {
-    this.activeHopFilter.set(null);
   }
 
   onContextDropdownChange(key: string, value: string): void {
@@ -565,7 +551,10 @@ export class TraceExplorerComponent {
       }
     }
     const trimmed = text.trim();
-    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+    if (
+      (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+      (trimmed.startsWith('[') && trimmed.endsWith(']'))
+    ) {
       try {
         return JSON.stringify(JSON.parse(trimmed), null, 2);
       } catch {
@@ -696,11 +685,7 @@ export class TraceExplorerComponent {
     try {
       const d = new Date(raw);
       if (isNaN(d.getTime())) return null;
-      return (
-        d.toTimeString().split(' ')[0] +
-        '.' +
-        String(d.getMilliseconds()).padStart(3, '0')
-      );
+      return d.toTimeString().split(' ')[0] + '.' + String(d.getMilliseconds()).padStart(3, '0');
     } catch {
       return null;
     }
@@ -736,7 +721,7 @@ export class TraceExplorerComponent {
 
   getInfoCount(trace: Trace): number {
     return trace.entries.filter(
-      (e) => e.level === 'INFO' || e.level === 'DEBUG' || e.level === 'TRACE'
+      (e) => e.level === 'INFO' || e.level === 'DEBUG' || e.level === 'TRACE',
     ).length;
   }
 
@@ -746,10 +731,10 @@ export class TraceExplorerComponent {
       type === 'latency'
         ? 'latency_only'
         : type === 'errors'
-        ? 'errors_only'
-        : type === 'warnings'
-        ? 'warnings_only'
-        : 'infos_only';
+          ? 'errors_only'
+          : type === 'warnings'
+            ? 'warnings_only'
+            : 'infos_only';
 
     if (current === target) {
       this.severityFilter.set('all');
@@ -761,18 +746,6 @@ export class TraceExplorerComponent {
   resetSeverityFilter(): void {
     this.severityFilter.set('all');
     this.timelineMode.set('all');
-  }
-
-  copyTraceId(traceId: string, evt?: MouseEvent): void {
-    evt?.stopPropagation();
-    navigator.clipboard.writeText(traceId).then(() => {
-      this.copiedTraceId.set(traceId);
-      setTimeout(() => {
-        if (this.copiedTraceId() === traceId) {
-          this.copiedTraceId.set(null);
-        }
-      }, 1500);
-    });
   }
 
   copyPayload(entry: LogEntry, evt?: MouseEvent): void {
@@ -816,11 +789,7 @@ export class TraceExplorerComponent {
     if (!iso) return '--:--:--.---';
     try {
       const d = new Date(iso);
-      return (
-        d.toTimeString().split(' ')[0] +
-        '.' +
-        String(d.getMilliseconds()).padStart(3, '0')
-      );
+      return d.toTimeString().split(' ')[0] + '.' + String(d.getMilliseconds()).padStart(3, '0');
     } catch {
       return iso;
     }
@@ -853,53 +822,38 @@ export class TraceExplorerComponent {
       return '';
     }
 
-    let html = text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+    let html = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-    html = html.replace(
-      /```([a-zA-Z0-9_\-#+]*)\s*([\s\S]*?)```/g,
-      (_m, lang, code) => {
-        const displayLang = lang || 'code';
-        return `<div class="ai-code-block shadow-xs">
+    html = html.replace(/```([a-zA-Z0-9_\-#+]*)\s*([\s\S]*?)```/g, (_m, lang, code) => {
+      const displayLang = lang || 'code';
+      return `<div class="ai-code-block shadow-xs">
           <div class="ai-code-header">
             <span class="ai-code-lang">${displayLang}</span>
           </div>
           <pre dir="ltr" class="ai-code-pre"><code>${code.trim()}</code></pre>
         </div>`;
-      }
-    );
+    });
 
     html = html.replace(
       /###\s*([123]\.[^\n\r]+)/g,
       `<h4 class="ai-heading-step">
         <span class="step-dot"></span>
         <span>$1</span>
-      </h4>`
+      </h4>`,
     );
 
-    html = html.replace(
-      /###\s*([^\n\r]+)/g,
-      `<h5 class="ai-heading-sub">$1</h5>`
-    );
+    html = html.replace(/###\s*([^\n\r]+)/g, `<h5 class="ai-heading-sub">$1</h5>`);
 
-    html = html.replace(
-      /`([^`]+)`/g,
-      `<code dir="ltr" class="ai-inline-code">$1</code>`
-    );
+    html = html.replace(/`([^`]+)`/g, `<code dir="ltr" class="ai-inline-code">$1</code>`);
 
-    html = html.replace(
-      /\*\*([^*]+)\*\*/g,
-      `<strong class="ai-bold-text">$1</strong>`
-    );
+    html = html.replace(/\*\*([^*]+)\*\*/g, `<strong class="ai-bold-text">$1</strong>`);
 
     html = html.replace(
       /^[ \t]*[-*][ \t]+(.*)$/gm,
       `<div class="ai-list-item">
         <span class="list-bullet">•</span>
         <span>$1</span>
-      </div>`
+      </div>`,
     );
 
     html = html.replace(
@@ -907,7 +861,7 @@ export class TraceExplorerComponent {
       `<div class="ai-list-item">
         <span class="list-number">$1.</span>
         <span>$2</span>
-      </div>`
+      </div>`,
     );
 
     if (isStreaming) {

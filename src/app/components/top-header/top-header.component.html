@@ -1,11 +1,8 @@
 <header class="top-header-root">
-
   <!-- 1. Primary App Bar (52px fixed height, seamless shell) -->
   <mat-toolbar class="top-app-bar">
-
     <!-- Leading Controls: Sidebar Toggle, Brand, View Switcher & Loaded Source -->
     <div class="header-leading">
-
       <!-- Collapsible Trace Sidebar Toggle Button -->
       @if (analyzer.report() && analyzer.activeView() === 'explorer') {
         <button
@@ -38,80 +35,115 @@
         <nav class="view-nav-switcher" aria-label="Primary views">
           <button
             type="button"
-            (click)="analyzer.setActiveView('explorer')"
+            (click)="analyzer.setActiveView('explorer'); closeAnalysisMenu()"
             [class.active]="analyzer.activeView() === 'explorer'"
             class="view-nav-btn btn-tactile"
           >
             <mat-icon class="view-nav-icon">view_timeline</mat-icon>
-            <span>{{ i18n.t('tabOverview') }}</span>
+            <span>Timeline</span>
           </button>
 
           <button
             type="button"
-            (click)="analyzer.setActiveView('crossfile')"
-            [class.active]="analyzer.activeView() === 'crossfile'"
+            (click)="analyzer.setActiveView('issues'); closeAnalysisMenu()"
+            [class.active]="analyzer.activeView() === 'issues'"
             class="view-nav-btn btn-tactile"
           >
-            <mat-icon class="view-nav-icon">hub</mat-icon>
-            <span>{{ i18n.t('tabCrossFile') }}</span>
+            <mat-icon class="view-nav-icon">bug_report</mat-icon>
+            <span>Issues</span>
           </button>
-          <button
-            type="button"
-            (click)="analyzer.setActiveView('scoped')"
-            [class.active]="analyzer.activeView() === 'scoped'"
-            class="view-nav-btn btn-tactile"
-          >
-            <mat-icon class="view-nav-icon">error_outline</mat-icon>
-            <span>Scoped Errors</span>
-          </button>
+
+          <div class="view-nav-more-anchor">
+            <button
+              type="button"
+              (click)="toggleAnalysisMenu($event)"
+              [class.active]="isAnalysisView() || isAnalysisMenuOpen()"
+              class="view-nav-btn view-nav-more-btn btn-tactile"
+              aria-haspopup="menu"
+              [attr.aria-expanded]="isAnalysisMenuOpen()"
+            >
+              <mat-icon class="view-nav-icon">analytics</mat-icon>
+              <span class="view-nav-more-label">{{
+                isAnalysisView() ? analysisActiveLabel() : 'Analysis'
+              }}</span>
+              <mat-icon class="view-nav-chevron" [class.rotated]="isAnalysisMenuOpen()"
+                >expand_more</mat-icon
+              >
+            </button>
+
+            @if (isAnalysisMenuOpen()) {
+              <div class="menu-backdrop" (click)="closeAnalysisMenu()"></div>
+              <div class="analysis-views-menu animate-apple-popover" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  (click)="openAnalysisView('crossfile')"
+                  [class.active]="analyzer.activeView() === 'crossfile'"
+                  class="menu-item-row btn-tactile"
+                >
+                  <mat-icon class="item-icon">hub</mat-icon>
+                  <span class="item-label">{{ i18n.t('tabCrossFile') }}</span>
+                  @if (analyzer.activeView() === 'crossfile') {
+                    <mat-icon class="item-check">check</mat-icon>
+                  }
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  (click)="openAnalysisView('scoped')"
+                  [class.active]="analyzer.activeView() === 'scoped'"
+                  class="menu-item-row btn-tactile"
+                >
+                  <mat-icon class="item-icon">error_outline</mat-icon>
+                  <span class="item-label">Scoped Errors</span>
+                  @if (analyzer.activeView() === 'scoped') {
+                    <mat-icon class="item-check">check</mat-icon>
+                  }
+                </button>
+              </div>
+            }
+          </div>
         </nav>
       }
 
-      <!-- Loaded Source Files Chip -->
+      <!-- Loaded Source Files Chip (display only; Upload action lives in the trailing bar) -->
       @if (analyzer.report(); as report) {
-        <button
-          type="button"
-          class="loaded-files-tag btn-tactile"
-          (click)="analyzer.openIngestionModal()"
-          [matTooltip]="'Loaded files: ' + report.loadedFiles.join(', ') + ' — click to manage or upload'"
+        <span
+          class="loaded-files-tag"
+          [matTooltip]="'Loaded files: ' + report.loadedFiles.join(', ')"
         >
           <mat-icon class="file-icon">description</mat-icon>
           <span class="file-name-text">{{ report.loadedFiles[0] }}</span>
           @if (report.loadedFiles.length > 1) {
             <span class="file-more-count">+{{ report.loadedFiles.length - 1 }}</span>
           }
-        </button>
+        </span>
       }
     </div>
 
-    <!-- Trailing Actions: Upload, AI Diagnose, Theme, Settings & Menu -->
+    <!-- Trailing Actions: Upload, AI Diagnose, Theme, Notifications & Settings -->
     <div class="header-trailing">
+      @if (analyzer.report()) {
+        <button
+          mat-icon-button
+          type="button"
+          (click)="analyzer.openIngestionModal()"
+          class="header-icon-btn btn-tactile"
+          [matTooltip]="i18n.t('newLogPaste')"
+        >
+          <mat-icon>upload_file</mat-icon>
+        </button>
+      }
 
-      <!-- Direct Upload / New Log Action -->
-      <button
-        type="button"
-        (click)="analyzer.openIngestionModal()"
-        class="header-secondary-btn btn-tactile"
-        [matTooltip]="i18n.t('newLogPaste')"
-      >
-        <mat-icon class="btn-leading-icon">upload_file</mat-icon>
-        <span class="btn-text-label">Upload</span>
-      </button>
-
-      <!-- Prominent Calm AI Diagnose Button for Active Trace -->
-      @if (analyzer.selectedTrace(); as activeTrace) {
+      @if (analyzer.selectedTrace() && analyzer.activeView() === 'explorer') {
         <button
           type="button"
           (click)="diagnoseCurrentThread()"
           class="navbar-ai-diagnose-btn btn-tactile"
-          [matTooltip]="'AI Root Cause Diagnosis for ' + activeTrace.traceId + ' (shortcut: D)'"
+          matTooltip="Diagnose with AI (D)"
         >
           <mat-icon class="navbar-ai-icon">auto_awesome</mat-icon>
-          <span class="navbar-ai-label">AI Diagnose</span>
-          <span class="navbar-thread-pill" [title]="activeTrace.traceId">
-            {{ activeTrace.traceId.length > 12 ? (activeTrace.traceId.slice(0, 10) + '…') : activeTrace.traceId }}
-          </span>
-          <kbd class="navbar-keycap">D</kbd>
+          <span class="navbar-ai-label">Diagnose with AI</span>
         </button>
       }
 
@@ -128,191 +160,347 @@
         <mat-icon>{{ theme.theme() === 'dark' ? 'light_mode' : 'dark_mode' }}</mat-icon>
       </button>
 
+      <!-- Navbar Notification Bell Button & Notification Center Popover -->
+      <div class="header-notification-anchor">
+        <button
+          mat-icon-button
+          type="button"
+          (click)="toggleNotificationCenter($event)"
+          [class.active-toggle]="isNotificationCenterOpen()"
+          class="header-icon-btn btn-tactile notification-bell-btn"
+          [attr.aria-label]="'Notifications (' + radar.unreadNotificationCount() + ' unread)'"
+          [matTooltip]="
+            radar.unreadNotificationCount() > 0
+              ? radar.unreadNotificationCount() + ' unread critical issues'
+              : 'Notifications'
+          "
+        >
+          <mat-icon [class.bell-active]="radar.unreadNotificationCount() > 0">
+            {{ radar.unreadNotificationCount() > 0 ? 'notifications_active' : 'notifications' }}
+          </mat-icon>
+          @if (radar.unreadNotificationCount() > 0) {
+            <span class="notification-badge-dot font-mono tabular-nums">
+              {{ radar.unreadNotificationCount() > 99 ? '99+' : radar.unreadNotificationCount() }}
+            </span>
+          }
+        </button>
+
+        @if (isNotificationCenterOpen()) {
+          <div
+            class="notifications-center-panel animate-apple-popover"
+            (click)="$event.stopPropagation()"
+          >
+            <!-- Center Header -->
+            <div class="notif-center-header">
+              <div class="notif-center-title-row">
+                <mat-icon class="notif-center-icon">crisis_alert</mat-icon>
+                <div class="notif-center-title-text">
+                  <span class="notif-title">{{ i18n.t('criticalIssuesRadar') }}</span>
+                  <span class="notif-subtitle font-mono tabular-nums">
+                    {{ radar.unreadNotificationCount() }} {{ i18n.t('unread') }} ·
+                    {{ radar.totalCriticalIssues() }} {{ i18n.t('inIssuesFile') }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="notif-header-actions">
+                @if (radar.unreadNotificationCount() > 0) {
+                  <button
+                    type="button"
+                    class="notif-hdr-btn btn-tactile"
+                    (click)="markAllAsRead($event)"
+                    matTooltip="Mark all as read"
+                    aria-label="Mark all as read"
+                  >
+                    <mat-icon class="sm-icon">done_all</mat-icon>
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="notif-hdr-btn btn-tactile"
+                  (click)="downloadIssuesJsonl($event)"
+                  [disabled]="radar.totalCriticalIssues() === 0"
+                  matTooltip="Download Critical Issues File (.jsonl)"
+                  aria-label="Download issues as jsonl"
+                >
+                  <mat-icon class="sm-icon">download</mat-icon>
+                </button>
+                <button
+                  type="button"
+                  class="notif-hdr-btn btn-tactile"
+                  (click)="downloadIssuesLog($event)"
+                  [disabled]="radar.totalCriticalIssues() === 0"
+                  matTooltip="Download Critical Issues File (.log)"
+                  aria-label="Download issues as log"
+                >
+                  <mat-icon class="sm-icon">description</mat-icon>
+                </button>
+                <button
+                  type="button"
+                  class="notif-hdr-btn btn-tactile"
+                  (click)="clearAllIssues($event)"
+                  [disabled]="radar.totalCriticalIssues() === 0"
+                  matTooltip="Clear recorded issues file"
+                  aria-label="Clear all issues"
+                >
+                  <mat-icon class="sm-icon">delete_sweep</mat-icon>
+                </button>
+                <button
+                  type="button"
+                  class="notif-hdr-btn close-btn btn-tactile"
+                  (click)="closeNotificationCenter()"
+                  matTooltip="Close Notification Center (Esc)"
+                  aria-label="Close"
+                >
+                  <mat-icon class="sm-icon">close</mat-icon>
+                </button>
+              </div>
+            </div>
+
+            <!-- Issues List from issuesFile -->
+            <div class="notif-items-list custom-scrollbar">
+              @if (radar.issuesFile().length === 0) {
+                <div class="notif-empty-state">
+                  <div class="empty-icon-wrap">
+                    <mat-icon class="empty-icon">verified_user</mat-icon>
+                  </div>
+                  <span class="empty-title">{{ i18n.t('allSystemsHealthy') }}</span>
+                  <span class="empty-desc">
+                    {{ i18n.t('allSystemsHealthyDesc') }}
+                  </span>
+                </div>
+              } @else {
+                @for (rec of radar.issuesFile(); track rec.issueId) {
+                  <div
+                    class="notif-item-row btn-tactile"
+                    [class.unread]="!rec.isRead"
+                    (click)="openIssueFromFile(rec.issueId, $event)"
+                    role="button"
+                    tabindex="0"
+                    [attr.aria-label]="'Open issue ' + rec.issueName + ' from file'"
+                  >
+                    @if (!rec.isRead) {
+                      <span class="unread-dot"></span>
+                    }
+
+                    <div class="notif-item-content">
+                      <div class="notif-item-top">
+                        <span
+                          class="level-pill"
+                          [class.level-err]="rec.level === 'ERROR' || rec.level === 'FATAL'"
+                          [class.level-warn]="rec.level === 'WARN'"
+                        >
+                          {{ rec.level }}
+                        </span>
+                        <span class="notif-issue-title font-mono">{{
+                          rec.issueName || rec.exceptionType
+                        }}</span>
+                        @if (rec.occurrences > 1) {
+                          <span class="occ-badge font-mono tabular-nums"
+                            >×{{ rec.occurrences }}</span
+                          >
+                        }
+                      </div>
+
+                      <div class="notif-item-meta font-mono">
+                        <span class="service-chip sm-chip">{{ rec.service }}</span>
+                        @if (rec.traceId) {
+                          <span class="trace-tag">trace: {{ rec.traceId }}</span>
+                        }
+                        <span class="time-tag tabular-nums">{{ rec.timestamp }}</span>
+                      </div>
+
+                      <p class="notif-item-msg font-mono">
+                        {{ rec.sanitizedMessage }}
+                      </p>
+
+                      <div class="notif-item-actions">
+                        <button
+                          type="button"
+                          class="notif-inline-btn inspect-btn btn-tactile"
+                          (click)="openIssueFromFile(rec.issueId, $event)"
+                          matTooltip="Open exact issue from recorded file"
+                        >
+                          <mat-icon class="sm-icon">open_in_new</mat-icon>
+                          <span>{{ i18n.t('inspectIssueFromFile') }}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          class="notif-inline-btn ai-btn btn-tactile"
+                          (click)="diagnoseIssue(rec, $event)"
+                          matTooltip="Diagnose root cause and fix with AI"
+                        >
+                          <mat-icon class="sm-icon">auto_awesome</mat-icon>
+                          <span>{{ i18n.t('diagnoseWithAi') }}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                }
+              }
+            </div>
+
+            <!-- Center Footer -->
+            <div class="notif-center-footer">
+              <span class="footer-buffer-info font-mono">
+                {{ i18n.t('bufferCount') }}: {{ radar.totalCriticalIssues() }}
+                {{ i18n.t('recordedIssueCount') }}
+              </span>
+
+              <div class="footer-download-links">
+                <button
+                  type="button"
+                  class="footer-link-btn"
+                  (click)="downloadIssuesJsonl($event)"
+                  [disabled]="radar.totalCriticalIssues() === 0"
+                >
+                  <mat-icon class="sm-icon">download</mat-icon>
+                  <span>.jsonl</span>
+                </button>
+                <button
+                  type="button"
+                  class="footer-link-btn"
+                  (click)="downloadIssuesLog($event)"
+                  [disabled]="radar.totalCriticalIssues() === 0"
+                >
+                  <mat-icon class="sm-icon">description</mat-icon>
+                  <span>.log</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+
       <!-- Direct Settings Shortcut Button -->
       <button
         mat-icon-button
         type="button"
-        (click)="analyzer.activeView() === 'settings' ? analyzer.closeSettingsView() : analyzer.openSettingsView()"
+        (click)="
+          analyzer.activeView() === 'settings'
+            ? analyzer.closeSettingsView()
+            : analyzer.openSettingsView()
+        "
         [class.active-toggle]="analyzer.activeView() === 'settings'"
         class="header-icon-btn btn-tactile"
         matTooltip="Settings & Preferences"
       >
         <mat-icon>settings</mat-icon>
       </button>
-
-      <!-- Consolidated Overflow Menu -->
-      <div class="header-menu-anchor">
-        <button
-          mat-icon-button
-          type="button"
-          (click)="toggleNavMenu()"
-          [class.active-toggle]="isNavMenuOpen()"
-          class="header-icon-btn btn-tactile"
-          matTooltip="Workspace Menu"
-        >
-          <mat-icon>more_vert</mat-icon>
-        </button>
-
-        @if (isNavMenuOpen()) {
-          <div class="menu-backdrop" (click)="closeNavMenu()"></div>
-
-          <div class="nav-dropdown-panel animate-apple-popover">
-
-            <button
-              type="button"
-              (click)="analyzer.openIngestionModal(); closeNavMenu()"
-              class="menu-item-row btn-tactile"
-            >
-              <mat-icon class="item-icon">upload_file</mat-icon>
-              <span class="item-label">{{ i18n.t('newLogPaste') }}</span>
-            </button>
-
-            @if (analyzer.report()) {
-              <div class="menu-divider"></div>
-              <div class="menu-section-header">Workspace Views</div>
-
-              <button
-                type="button"
-                (click)="analyzer.setActiveView('explorer'); closeNavMenu()"
-                [class.active]="analyzer.activeView() === 'explorer'"
-                class="menu-item-row btn-tactile"
-              >
-                <mat-icon class="item-icon">view_timeline</mat-icon>
-                <span class="item-label">{{ i18n.t('tabOverview') }}</span>
-                @if (analyzer.activeView() === 'explorer') {
-                  <mat-icon class="item-check">check</mat-icon>
-                }
-              </button>
-
-              <button
-                type="button"
-                (click)="analyzer.setActiveView('crossfile'); closeNavMenu()"
-                [class.active]="analyzer.activeView() === 'crossfile'"
-                class="menu-item-row btn-tactile"
-              >
-                <mat-icon class="item-icon">hub</mat-icon>
-                <span class="item-label">{{ i18n.t('tabCrossFile') }}</span>
-                @if (analyzer.activeView() === 'crossfile') {
-                  <mat-icon class="item-check">check</mat-icon>
-                }
-              </button>
-
-              @if (analyzer.selectedTrace(); as activeTrace) {
-                <button
-                  type="button"
-                  (click)="diagnoseCurrentThread(); closeNavMenu()"
-                  class="menu-item-row btn-tactile"
-                >
-                  <mat-icon class="item-icon ai-color-icon">auto_awesome</mat-icon>
-                  <span class="item-label">AI Diagnose ({{ activeTrace.traceId.length > 10 ? (activeTrace.traceId.slice(0, 8) + '…') : activeTrace.traceId }})</span>
-                  <kbd class="item-keycap">D</kbd>
-                </button>
-              }
-            }
-
-            <div class="menu-divider"></div>
-
-            <button
-              type="button"
-              (click)="analyzer.openSettingsView(); closeNavMenu()"
-              [class.active]="analyzer.activeView() === 'settings'"
-              class="menu-item-row btn-tactile"
-            >
-              <mat-icon class="item-icon">settings</mat-icon>
-              <span class="item-label">{{ i18n.t('settings') }}</span>
-              @if (analyzer.activeView() === 'settings') {
-                <mat-icon class="item-check">check</mat-icon>
-              }
-            </button>
-
-            @if (analyzer.report()) {
-              <div class="menu-divider"></div>
-
-              <button
-                type="button"
-                (click)="analyzer.reset(); closeNavMenu()"
-                class="menu-item-row menu-item-danger btn-tactile"
-              >
-                <mat-icon class="item-icon">restart_alt</mat-icon>
-                <span class="item-label">{{ i18n.t('reset') }}</span>
-              </button>
-            }
-
-          </div>
-        }
-      </div>
     </div>
-
   </mat-toolbar>
 
-  <!-- 1b. Targeted Scoped Error Filter Bar (usable before or after a log is loaded) -->
-  <div class="scoped-bar">
-    <mat-icon class="scoped-bar-icon">filter_alt</mat-icon>
-    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="scoped-field scoped-type">
-      <mat-select
-        [value]="analyzer.scopedFilterType()"
-        (selectionChange)="onScopedTypeChange($event.value)"
-        aria-label="Filter type"
+  <!-- 1b. Scoped ID filter — collapsed until opened or active -->
+  <div
+    class="scoped-bar-shell"
+    [class.is-expanded]="scopedBarExpanded() || analyzer.scopedFilter()"
+  >
+    @if (!scopedBarExpanded() && !analyzer.scopedFilter()) {
+      <button
+        type="button"
+        class="scoped-bar-compact-trigger btn-tactile"
+        (click)="toggleScopedBar()"
+        aria-expanded="false"
       >
-        @for (opt of scopedOptions; track opt.value) {
-          <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-        }
-      </mat-select>
-    </mat-form-field>
-    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="scoped-field scoped-value">
-      <input
-        matInput
-        type="text"
-        autocomplete="off"
-        spellcheck="false"
-        class="font-mono"
-        placeholder="supplierId 5544, traceId, errorId, thread name…"
-        aria-label="Filter value"
-        [ngModel]="scopedDraft()"
-        (ngModelChange)="onScopedValueInput($event)"
-        (keydown.enter)="applyScopedNow()"
-      />
-    </mat-form-field>
-    <mat-slide-toggle
-      class="scoped-toggle"
-      [checked]="analyzer.scopedErrorsOnly()"
-      [disabled]="!analyzer.scopedFilter()"
-      (change)="analyzer.setScopedFilter({ errorsOnly: $event.checked })"
-    >
-      Errors Only for Target
-    </mat-slide-toggle>
-    @if (analyzer.scopedFilter()) {
-      <span class="scoped-pill" [class.is-empty]="analyzer.report() && analyzer.scopedResult().errorCount === 0">
-        <span class="scoped-pill-dot"></span>{{ scopedPillText() }}
-      </span>
-      <button type="button" class="scoped-clear-btn btn-tactile" (click)="clearScopedFilter()">
-        <mat-icon>filter_alt_off</mat-icon><span>Clear Filter</span>
+        <mat-icon class="scoped-bar-icon">filter_alt</mat-icon>
+        <span>Scope by ID</span>
+        <span class="scoped-compact-hint">supplierId · traceId · errorId…</span>
       </button>
+    } @else {
+      <div class="scoped-bar">
+        @if (!analyzer.scopedFilter()) {
+          <button
+            type="button"
+            class="scoped-bar-collapse-btn btn-tactile"
+            (click)="toggleScopedBar()"
+            aria-label="Collapse scope filter"
+            matTooltip="Collapse"
+          >
+            <mat-icon>expand_less</mat-icon>
+          </button>
+        }
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="logslicer-field scoped-field scoped-type"
+        >
+          <mat-select
+            [value]="analyzer.scopedFilterType()"
+            (selectionChange)="onScopedTypeChange($event.value)"
+            aria-label="Filter type"
+          >
+            @for (opt of scopedOptions; track opt.value) {
+              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="logslicer-field scoped-field scoped-value"
+        >
+          <input
+            matInput
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            class="font-mono"
+            placeholder="Value…"
+            aria-label="Filter value"
+            [ngModel]="scopedDraft()"
+            (ngModelChange)="onScopedValueInput($event)"
+            (keydown.enter)="applyScopedNow()"
+          />
+        </mat-form-field>
+        <mat-slide-toggle
+          class="scoped-toggle"
+          [checked]="analyzer.scopedErrorsOnly()"
+          [disabled]="!analyzer.scopedFilter()"
+          (change)="analyzer.setScopedFilter({ errorsOnly: $event.checked })"
+        >
+          Errors only
+        </mat-slide-toggle>
+        @if (analyzer.scopedFilter()) {
+          <span
+            class="scoped-pill"
+            [class.is-empty]="analyzer.report() && analyzer.scopedResult().errorCount === 0"
+          >
+            <span class="scoped-pill-dot"></span>{{ scopedPillText() }}
+          </span>
+          <button
+            type="button"
+            class="scoped-clear-btn btn-tactile"
+            (click)="clearScopedFilter()"
+            aria-label="Clear scope filter"
+          >
+            <mat-icon>filter_alt_off</mat-icon>
+          </button>
+        }
+      </div>
     }
   </div>
 
   <!-- 2. Quiet Tonal Telemetry Strip & Noise Filters -->
   @if (analyzer.report(); as report) {
     <div class="summary-strip">
-
       <div class="telemetry-row">
-
-        <!-- Lines Analyzed -->
-        <div class="telemetry-cell">
+        <div
+          class="telemetry-cell"
+          [matTooltip]="
+            report.summary.filteredNoiseLines > 0
+              ? report.summary.filteredPercentage + '% noise stripped · use Noise Filters to adjust'
+              : null
+          "
+        >
           <span class="telemetry-label">{{ i18n.t('totalLines') }}</span>
           <span class="telemetry-val tabular-nums font-mono">
             {{ report.summary.totalLinesProcessed.toLocaleString() }}
           </span>
-          @if (report.summary.filteredNoiseLines > 0) {
-            <span class="telemetry-subval tabular-nums">
-              {{ report.summary.filteredPercentage }}% noise stripped
-            </span>
-          }
         </div>
 
         <span class="telemetry-sep" aria-hidden="true"></span>
 
-        <!-- Unique Traces -->
         <div class="telemetry-cell">
           <span class="telemetry-label">{{ i18n.t('uniqueTraces') }}</span>
           <span class="telemetry-val tabular-nums font-mono">
@@ -320,47 +508,32 @@
           </span>
         </div>
 
-        <span class="telemetry-sep" aria-hidden="true"></span>
+        <span class="telemetry-sep telemetry-sep-optional" aria-hidden="true"></span>
 
-        <!-- N+1 Anomalies -->
-        <div class="telemetry-cell">
-          <span class="telemetry-label">N+1 Bottlenecks</span>
-          @if (report.summary.n1PatternsCount > 0) {
-            <span class="telemetry-status-pill pill-danger tabular-nums font-mono">
-              <span class="status-dot"></span>
-              {{ report.summary.n1PatternsCount }} detected
-            </span>
-          } @else {
-            <span class="telemetry-status-pill pill-clean font-mono">
-              <span class="status-dot"></span>
-              Clean
-            </span>
-          }
-        </div>
-
-        <span class="telemetry-sep" aria-hidden="true"></span>
-
-        <!-- Max Latency (Clickable to inspect slowest trace) -->
         <button
           type="button"
           (click)="focusSlowestTrace()"
-          class="telemetry-cell clickable-cell btn-tactile"
-          matTooltip="Jump to the slowest trace in Explorer"
+          class="telemetry-insights-chip btn-tactile"
+          matTooltip="Open slowest trace · N+1 counts in Issues &amp; Timeline radar"
         >
-          <span class="telemetry-label">Max Latency</span>
-          <span class="telemetry-val tabular-nums font-mono latency-val">
-            {{ report.slowestTraces[0]?.durationMs?.toLocaleString() || 0 }} ms
+          @if (report.summary.n1PatternsCount > 0) {
+            <span class="telemetry-status-pill pill-danger tabular-nums font-mono">
+              <span class="status-dot"></span>
+              {{ report.summary.n1PatternsCount }} N+1
+            </span>
+          }
+          <span class="telemetry-insights-latency tabular-nums font-mono">
+            slowest {{ report.slowestTraces[0]?.durationMs?.toLocaleString() || 0 }} ms
           </span>
           <mat-icon class="latency-arrow-icon">arrow_forward</mat-icon>
         </button>
-
       </div>
 
       <!-- Progressive Disclosure Noise Filters Popover -->
       <div class="filters-popover-anchor">
         <button
           type="button"
-          (click)="toggleFiltersPopover()"
+          (click)="toggleFiltersPopover($event)"
           [class.active]="isFiltersPopoverOpen() || activeFilterCount() > 0"
           class="filters-trigger-btn btn-tactile"
         >
@@ -371,7 +544,9 @@
               {{ activeFilterCount() }}
             </span>
           }
-          <mat-icon class="chevron-icon" [class.rotated]="isFiltersPopoverOpen()">expand_more</mat-icon>
+          <mat-icon class="chevron-icon" [class.rotated]="isFiltersPopoverOpen()"
+            >expand_more</mat-icon
+          >
         </button>
 
         @if (isFiltersPopoverOpen()) {
@@ -398,7 +573,10 @@
                 [class.is-on]="analyzer.noiseConfig().healthAndMetrics"
               >
                 <span class="toggle-label-group">
-                  <span class="toggle-dot" [class.active]="analyzer.noiseConfig().healthAndMetrics"></span>
+                  <span
+                    class="toggle-dot"
+                    [class.active]="analyzer.noiseConfig().healthAndMetrics"
+                  ></span>
                   <span>Health &amp; Actuator</span>
                 </span>
                 <span class="mini-switch" [class.on]="analyzer.noiseConfig().healthAndMetrics">
@@ -413,7 +591,10 @@
                 [class.is-on]="analyzer.noiseConfig().securityAndAuth"
               >
                 <span class="toggle-label-group">
-                  <span class="toggle-dot" [class.active]="analyzer.noiseConfig().securityAndAuth"></span>
+                  <span
+                    class="toggle-dot"
+                    [class.active]="analyzer.noiseConfig().securityAndAuth"
+                  ></span>
                   <span>Security &amp; Tokens</span>
                 </span>
                 <span class="mini-switch" [class.on]="analyzer.noiseConfig().securityAndAuth">
@@ -428,7 +609,10 @@
                 [class.is-on]="analyzer.noiseConfig().corsPreflight"
               >
                 <span class="toggle-label-group">
-                  <span class="toggle-dot" [class.active]="analyzer.noiseConfig().corsPreflight"></span>
+                  <span
+                    class="toggle-dot"
+                    [class.active]="analyzer.noiseConfig().corsPreflight"
+                  ></span>
                   <span>CORS Preflight</span>
                 </span>
                 <span class="mini-switch" [class.on]="analyzer.noiseConfig().corsPreflight">
@@ -448,11 +632,7 @@
                   placeholder="Regex pattern..."
                   class="custom-regex-input focus-halo"
                 />
-                <button
-                  type="button"
-                  (click)="addCustomRule()"
-                  class="custom-add-btn btn-tactile"
-                >
+                <button type="button" (click)="addCustomRule()" class="custom-add-btn btn-tactile">
                   Add
                 </button>
               </div>
@@ -478,10 +658,10 @@
           </div>
         }
       </div>
-
     </div>
   }
 
+  <app-live-stream-bar></app-live-stream-bar>
 </header>
 
 @if (ai.isSettingsOpen()) {

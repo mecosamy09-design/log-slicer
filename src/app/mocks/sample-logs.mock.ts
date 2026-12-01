@@ -55,7 +55,13 @@ org.springframework.web.client.HttpServerErrorException$InternalServerError: 500
 	at org.springframework.web.client.HttpServerErrorException.create(HttpServerErrorException.java:100)
 	at com.fawry.ordering.client.OrderingHTTPClient.execute(OrderingHTTPClient.java:88)
 	at com.fawry.ordering.service.OrderService.processCheckout(OrderService.java:214)`,
-    `2026-11-18 14:10:02.252 ERROR [Ordering,${tError},${tError},true] 1396582 --- [http-nio-9080-exec-54] com.fawry.ordering.filter.ExceptionLoggingFilter    : Request failed with status 500 for orderId: ORD-9912`
+    `2026-11-18 14:10:02.252 ERROR [Ordering,${tError},${tError},true] 1396582 --- [http-nio-9080-exec-54] com.fawry.ordering.filter.ExceptionLoggingFilter    : Request failed with status 500 for orderId: ORD-9912`,
+    `2026-11-18 14:10:02.310 ERROR [Ordering,${tError},${tError},true] 1396582 --- [http-nio-9080-exec-54] com.fawry.ordering.service.OrderService               : Downstream be-api service failure: Remote returned HTTP 500 Internal Server Error
+org.springframework.web.client.HttpServerErrorException$InternalServerError: 500 Internal Server Error: "{"error":"Business entity branch not found"}"
+	at org.springframework.web.client.HttpServerErrorException.create(HttpServerErrorException.java:100)
+	at com.fawry.ordering.client.OrderingHTTPClient.execute(OrderingHTTPClient.java:88)
+	at com.fawry.ordering.service.OrderService.processCheckout(OrderService.java:214)`,
+    `2026-11-18 14:10:02.315 ERROR [Ordering,${tError},${tError},true] 1396582 --- [http-nio-9080-exec-54] com.fawry.ordering.filter.ExceptionLoggingFilter    : Request failed with status 500 for orderId: ORD-9912`
   );
 
   // Trace trace-9842-critical - N+1 database bottleneck loop
@@ -117,6 +123,7 @@ Caused by: com.fawry.common.exception.RecordInactiveException: DB record -7 stat
 	at com.fawry.b2b.repository.BranchRepository.checkActiveStatus(BranchRepository.java:89)
 	at com.fawry.b2b.service.BranchService.findActiveBranch(BranchService.java:138)
 	... 28 more`,
+    `2026-11-18 14:10:02.220 ERROR [be-api,${tError},b99c88d77e66,true] 88412 --- [http-nio-8080-exec-15] com.fawry.b2b.service.BranchService             : Failed to lookup active entity -7`,
     `2026-11-18 14:10:02.240  WARN [be-api,${tError},b99c88d77e66,true] 88412 --- [http-nio-8080-exec-15] com.fawry.b2b.handler.GlobalExceptionHandler : Returning HTTP 500 status for EntityNotFoundException`,
   ];
 

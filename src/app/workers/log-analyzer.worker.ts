@@ -2,6 +2,7 @@ import {
   AnalysisReport,
   CallType,
   FileTraceContribution,
+  IssueGroup,
   LogEntry,
   LogLevel,
   N1Pattern,
@@ -13,22 +14,40 @@ import {
   WorkerRequest,
   WorkerResponse,
 } from '../models/log-entry.model';
+import {
+  computeIssueFingerprint,
+  groupErrorEntries,
+  normalizeErrorMessage,
+  normalizeStackFrame,
+} from '../utils/issue-grouping';
+
+export { computeIssueFingerprint, groupErrorEntries, normalizeErrorMessage, normalizeStackFrame };
 
 // Cache parsed entries for instant live noise filtering without re-parsing text
 let cachedRawEntries: LogEntry[] = [];
 let cachedTotalLines = 0;
 let cachedFileNames: string[] = [];
 
+// Track emitted live entries so only fresh lines cross the worker boundary.
+let liveSeenEntryIds = new Set<string>();
+let liveSessionId = -1;
+
 // Listen for messages from the main thread
 if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') {
   self.addEventListener('message', ({ data }: MessageEvent<WorkerRequest>) => {
     try {
-      if (data.action === 'analyze') {
+      if (data.action === 'analyze' || data.action === 'analyzeLive') {
+        const isLive = data.action === 'analyzeLive';
         let filesToProcess: { fileName: string; content: string }[] = [];
         if (data.rawFiles && data.rawFiles.length > 0) {
           filesToProcess = data.rawFiles;
-        } else if (data.rawText) {
+        } else if (!isLive && data.rawText) {
           filesToProcess = [{ fileName: 'service.log', content: data.rawText }];
+        }
+
+        if (isLive && liveSessionId !== data.liveSessionId) {
+          liveSeenEntryIds = new Set<string>();
+          liveSessionId = data.liveSessionId;
         }
 
         const { report, rawEntries, totalLines, loadedFiles } = analyzeMultiFiles(
@@ -41,6 +60,7 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
               progress,
               linesProcessed,
               currentStatus: status,
+              live: isLive,
             };
             self.postMessage(progressMsg);
           }
@@ -50,11 +70,39 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
         cachedTotalLines = totalLines;
         cachedFileNames = loadedFiles;
 
-        const completeMsg: WorkerResponse = {
-          type: 'complete',
-          report,
-        };
-        self.postMessage(completeMsg);
+        if (isLive) {
+          // Drop stale IDs when a stream is cleared/restarted so replayed
+          // line numbers can be captured as fresh occurrences.
+          const currentIds = new Set(rawEntries.map((entry) => entry.id));
+          for (const id of liveSeenEntryIds) {
+            if (!currentIds.has(id)) liveSeenEntryIds.delete(id);
+          }
+
+          const newEntries: LogEntry[] = [];
+          for (const entry of rawEntries) {
+            if (!liveSeenEntryIds.has(entry.id)) {
+              liveSeenEntryIds.add(entry.id);
+              newEntries.push(entry);
+            }
+          }
+
+          const completeMsg: WorkerResponse = {
+            type: 'complete',
+            report,
+            live: true,
+            liveSessionId: data.liveSessionId,
+            newEntries,
+          };
+          self.postMessage(completeMsg);
+        } else {
+          liveSeenEntryIds = new Set<string>();
+          liveSessionId = -1;
+          const completeMsg: WorkerResponse = {
+            type: 'complete',
+            report,
+          };
+          self.postMessage(completeMsg);
+        }
       } else if (data.action === 'reFilter') {
         const report = reFilterCachedLogs(
           cachedRawEntries,
@@ -1171,6 +1219,10 @@ export function reFilterCachedLogs(
   const slowestTraces = traces.slice(0, 10);
   const filteredPercentage = totalLines > 0 ? (filteredNoiseLines / totalLines) * 100 : 0;
 
+  // Compute Sentry-style normalized Issue Grouping across all traces in the worker
+  const issueGroups: IssueGroup[] = groupErrorEntries(traces, untracedEntries);
+  const totalErrorEntries = issueGroups.reduce((acc, g) => acc + g.occurrences, 0);
+
   const summary: ReportSummary = {
     totalLinesProcessed: totalLines,
     parsedEntries: parsedActiveEntries,
@@ -1182,6 +1234,8 @@ export function reFilterCachedLogs(
     totalWastedMs: Math.round(totalWastedMs * 10) / 10,
     loadedFilesCount: loadedFiles.length,
     loadedFileNames: loadedFiles,
+    totalErrorEntries,
+    issueGroupsCount: issueGroups.length,
   };
 
   const indexedTraceMap: Record<string, Trace> = {};
@@ -1197,6 +1251,7 @@ export function reFilterCachedLogs(
     slowestTraces,
     untracedEntries,
     loadedFiles,
+    issueGroups,
   };
 }
 

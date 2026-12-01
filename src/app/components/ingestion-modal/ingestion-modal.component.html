@@ -58,6 +58,16 @@
         <mat-icon class="tab-btn-icon">content_paste</mat-icon>
         <span>{{ i18n.t('quickPaste') }}</span>
       </button>
+
+      <button
+        type="button"
+        (click)="activeTab.set('live')"
+        [class.active]="activeTab() === 'live'"
+        class="tab-btn"
+      >
+        <mat-icon class="tab-btn-icon">sensors</mat-icon>
+        <span>{{ i18n.t('liveChunkTab') }}</span>
+      </button>
     </div>
 
     <!-- Modal Body -->
@@ -98,7 +108,7 @@
               #fileInput
               type="file"
               multiple
-              accept="*"
+              accept=".log,.txt,.json,.out,.err,.logslicer.json,*/*"
               (change)="onFilesSelected($event)"
               class="hidden-file-input"
             />
@@ -176,6 +186,34 @@
         </div>
       }
 
+      @if (activeTab() === 'live') {
+        <div class="paste-tab-pane">
+          <p class="live-ingest-hint">{{ i18n.t('liveChunkHint') }}</p>
+          <textarea
+            [ngModel]="liveChunkText()"
+            (ngModelChange)="liveChunkText.set($event)"
+            rows="8"
+            placeholder="Paste incoming log lines…"
+            class="paste-textarea shadow-input focus-halo custom-scrollbar"
+          ></textarea>
+          <div class="paste-footer-row">
+            <span class="lines-count-text tabular-nums">
+              {{ liveChunkText() ? liveChunkText().split('\n').length : 0 }} lines
+            </span>
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              (click)="pushLiveChunk()"
+              [disabled]="!liveChunkText().trim()"
+              class="analyze-btn shadow-xs"
+            >
+              {{ i18n.t('liveChunkAppend') }}
+            </button>
+          </div>
+        </div>
+      }
+
       <!-- TAB 2: Quick Monospace Paste -->
       @if (activeTab() === 'paste') {
         <div class="paste-tab-pane">
@@ -218,31 +256,10 @@
 
     </div>
 
-    <!-- Secondary Links for Sample Datasets -->
-    <div class="ingestion-footer">
-      <span class="sample-label">
-        Sample Datasets:
-      </span>
-      <div class="sample-links-group">
-        <button
-          type="button"
-          (click)="loadMultiDemo()"
-          [disabled]="analyzer.status() === 'parsing'"
-          class="demo-text-link"
-        >
-          Multi-Service Flow (4 files)
-        </button>
-        <span class="demo-dot">·</span>
-        <button
-          type="button"
-          (click)="loadSingleDemo()"
-          [disabled]="analyzer.status() === 'parsing'"
-          class="demo-text-link"
-        >
-          Single Service N+1 Sample (25 calls)
-        </button>
-      </div>
-    </div>
+    <p class="ingestion-footer-note">
+      <mat-icon class="footer-note-icon">shield</mat-icon>
+      <span>Processed 100% in your browser · scoped ID filters apply after load</span>
+    </p>
 
   </div>
 </div>

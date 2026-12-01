@@ -1,6 +1,11 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
-import { LogEntry, Trace, TraceDiagnosis } from '../models/log-entry.model';
+import { DiagnosisType, IssueGroup, LogEntry, Trace, TraceDiagnosis } from '../models/log-entry.model';
 import { LogSanitizerService } from './log-sanitizer.service';
+import {
+  classifyDiagnosisFromEvidence,
+  parseAiTypeToken,
+  reconcileDiagnosisType,
+} from '../utils/diagnosis-classification';
 import { extractTraceDiagnosticSummary, parseCleanStackTrace } from '../utils/trace-diagnostics';
 
 export type AiProvider = 'ollama' | 'gemini' | 'openai_compatible';
@@ -171,6 +176,7 @@ export class AiExplainerService {
   readonly isModalClosing = signal<boolean>(false);
   readonly activeTrace = signal<Trace | null>(null);
   readonly activeEntry = signal<LogEntry | null>(null);
+  readonly activeIssueGroup = signal<IssueGroup | null>(null);
   readonly currentDiagnosis = signal<TraceDiagnosis | null>(null);
   readonly diagnosesCache = signal<Map<string, TraceDiagnosis>>(new Map());
 
@@ -317,6 +323,7 @@ export class AiExplainerService {
       this.modalCloseTimer = null;
     }
     this.isModalClosing.set(false);
+    this.activeIssueGroup.set(null);
     this.activeTrace.set(trace);
     this.activeTraceId.set(trace.traceId);
     this.activeEntry.set(null);
@@ -352,6 +359,7 @@ export class AiExplainerService {
     }
     this.isModalClosing.set(false);
     const lang = this.config().language;
+    this.activeIssueGroup.set(null);
     this.activeTrace.set(trace);
     this.activeTraceId.set(trace.traceId);
     this.activeEntry.set(entry);
@@ -375,6 +383,83 @@ export class AiExplainerService {
   }
 
   /**
+   * Opens the AI diagnosis modal for a Sentry-style Grouped Issue cluster, passing
+   * the grouped error summary, occurrence count, affected traces/services/threads,
+   * and representative stack trace/context (sanitized through LogSanitizerService).
+   */
+  diagnoseIssueGroup(
+    issue: IssueGroup,
+    representativeTrace?: Trace | null,
+    force = false,
+    targetLang?: AiExplanationLang
+  ): void {
+    if (targetLang && targetLang !== this.config().language) {
+      this.config.update((c) => ({ ...c, language: targetLang }));
+    }
+    if (this.modalCloseTimer) {
+      clearTimeout(this.modalCloseTimer);
+      this.modalCloseTimer = null;
+    }
+    const lang = this.config().language;
+
+    const synthesizedTrace: Trace = representativeTrace ?? {
+      traceId: issue.representativeTraceId || issue.traceIds[0] || issue.id,
+      entries: [issue.representativeEntry],
+      startTime: issue.firstSeen,
+      endTime: issue.lastSeen,
+      durationMs: issue.representativeEntry.durationMs ?? 0,
+      services: issue.services.length > 0 ? issue.services : [issue.representativeEntry.service],
+      serviceHops: issue.services.length > 0 ? issue.services : [issue.representativeEntry.service],
+      sourceFiles:
+        issue.sourceFiles.length > 0
+          ? issue.sourceFiles
+          : [issue.representativeEntry.sourceFile || 'service.log'],
+      fileHops:
+        issue.sourceFiles.length > 0
+          ? issue.sourceFiles
+          : [issue.representativeEntry.sourceFile || 'service.log'],
+      fileContributions: [],
+      n1Patterns: [],
+      hasN1: false,
+      logCount: issue.occurrences,
+      waterfallSteps: [],
+      criticalCount: issue.occurrences,
+      warningCount: 0,
+      threadNames: issue.threadNames,
+    };
+
+    this.isModalClosing.set(false);
+    this.activeIssueGroup.set(issue);
+    this.activeTrace.set(synthesizedTrace);
+    this.activeTraceId.set(synthesizedTrace.traceId);
+    this.activeEntry.set(issue.representativeEntry);
+    this.chatMessages.set([]);
+    this.activeChannelDraft.set(null);
+    this.isModalOpen.set(true);
+    this.error.set(null);
+
+    const cacheKey = `issue:${issue.id}:${lang}`;
+    const cached =
+      this.diagnosesCache().get(cacheKey) ||
+      (!force ? this.diagnosesCache().get(`issue:${issue.id}`) : undefined);
+    if (cached && !force) {
+      this.currentDiagnosis.set({ ...cached, isLiveStreaming: false, activeSection: 'none' });
+      return;
+    }
+
+    const initial = this.parseIncrementalSections(
+      '',
+      synthesizedTrace,
+      true,
+      issue.representativeEntry,
+      issue
+    );
+    this.currentDiagnosis.set(initial);
+
+    this.diagnoseTrace(synthesizedTrace, force, lang, issue.representativeEntry, issue);
+  }
+
+  /**
    * Switches language inside the open modal, retrieving from cache in 0ms or streaming anew.
    */
   switchModalLanguage(targetLang: AiExplanationLang): void {
@@ -384,8 +469,11 @@ export class AiExplainerService {
     if (!trace) return;
 
     this.cancelStreaming();
+    const issue = this.activeIssueGroup();
     const entry = this.activeEntry();
-    const cacheKey = entry
+    const cacheKey = issue
+      ? `issue:${issue.id}:${targetLang}`
+      : entry
       ? `${trace.traceId}:entry:${entry.id}:${targetLang}`
       : `${trace.traceId}:${targetLang}`;
     const cached = this.diagnosesCache().get(cacheKey);
@@ -394,9 +482,15 @@ export class AiExplainerService {
       return;
     }
 
-    const initial = this.parseIncrementalSections('', trace, true, entry || undefined);
+    const initial = this.parseIncrementalSections(
+      '',
+      trace,
+      true,
+      entry || undefined,
+      issue || undefined
+    );
     this.currentDiagnosis.set(initial);
-    this.diagnoseTrace(trace, true, targetLang, entry || undefined);
+    this.diagnoseTrace(trace, true, targetLang, entry || undefined, issue || undefined);
   }
 
   closeDiagnosisModal(): void {
@@ -457,13 +551,16 @@ export class AiExplainerService {
   }
 
   /**
-   * Force re-analyzing a trace (or active entry)
+   * Force re-analyzing a trace (or active entry / grouped issue)
    */
   reAnalyzeTrace(trace: Trace): void {
     this.chatMessages.set([]);
     this.activeChannelDraft.set(null);
+    const issue = this.activeIssueGroup();
     const entry = this.activeEntry();
-    if (entry) {
+    if (issue) {
+      this.diagnoseIssueGroup(issue, trace, true);
+    } else if (entry) {
       this.diagnoseEntry(entry, trace, true);
     } else {
       this.diagnoseTrace(trace, true);
@@ -793,40 +890,139 @@ export class AiExplainerService {
   }
 
   /**
+   * Builds privacy-sanitized context for a Sentry-style Grouped Issue cluster,
+   * passing the grouped error summary, occurrence count, affected traces/threads/services,
+   * and representative stack trace/context sanitized through LogSanitizerService.
+   */
+  buildCompactIssueGroupContext(issue: IssueGroup, trace?: Trace | null): string {
+    const sanitizedRep = this.sanitizer.sanitizeLogEntry(issue.representativeEntry);
+    const sanitizedException = this.sanitizer.sanitizeText(issue.exceptionType);
+    const sanitizedNormalizedMsg = this.sanitizer.sanitizeText(issue.normalizedMessage);
+    const sanitizedSampleMsg = this.sanitizer.sanitizeText(issue.sampleMessage).slice(0, 220);
+    const sanitizedFrame = issue.topFrame
+      ? this.sanitizer.sanitizeText(issue.topFrame)
+      : issue.logger
+      ? this.sanitizer.sanitizeText(issue.logger)
+      : `${sanitizedRep.service} (L${sanitizedRep.lineNumber})`;
+
+    const lines: string[] = [
+      `Grouped Issue ID: ${issue.id}`,
+      `Exception / Error Type: ${sanitizedException}`,
+      `Normalized Error Summary: ${sanitizedNormalizedMsg}`,
+      `Occurrence Count: ${issue.occurrences} occurrences across ${issue.traceIds.length} trace(s) and ${issue.services.length} service(s)`,
+      `Affected Services: ${issue.services.join(', ')}`,
+      `Affected Traces: ${issue.traceIds.slice(0, 6).join(', ')}`,
+      `Top Frame / Origin: ${sanitizedFrame}`,
+    ];
+
+    if (issue.threadNames.length > 0) {
+      lines.push(`Affected Threads: ${issue.threadNames.slice(0, 5).join(', ')}`);
+    }
+    if (issue.errorId) {
+      lines.push(`Error ID / Code: ${this.sanitizer.sanitizeText(issue.errorId)}`);
+    }
+    if (issue.firstSeen || issue.lastSeen) {
+      lines.push(`Time Range: ${issue.firstSeen || 'N/A'} -> ${issue.lastSeen || 'N/A'}`);
+    }
+
+    lines.push(
+      `Representative Error Entry (L${sanitizedRep.lineNumber} in ${sanitizedRep.sourceFile || sanitizedRep.service}):`,
+      `- [${sanitizedRep.service}] ${sanitizedRep.level}: ${sanitizedSampleMsg}`
+    );
+
+    if (sanitizedRep.rawLines && sanitizedRep.rawLines.length > 1) {
+      const cleaned = parseCleanStackTrace(sanitizedRep.rawLines);
+      const appFrames = cleaned.groups
+        .filter((g) => g.isAppGroup)
+        .flatMap((g) => g.frames.map((f) => f.raw.trim()))
+        .slice(0, 6);
+      const chosenFrames =
+        appFrames.length > 0
+          ? appFrames
+          : this.filterStackTrace(sanitizedRep.rawLines.slice(1)).slice(0, 6);
+
+      if (cleaned.deepestCauseHeader) {
+        lines.push(`  Root Cause Header: ${cleaned.deepestCauseHeader.slice(0, 220)}`);
+      }
+      if (chosenFrames.length > 0) {
+        lines.push(`  Representative Stack Trace:\n    ${chosenFrames.join('\n    ')}`);
+      }
+    }
+
+    if (trace && trace.entries && trace.entries.length > 1) {
+      const summary = extractTraceDiagnosticSummary(trace);
+      if (summary.businessContext.length > 0) {
+        const ctxPairs = summary.businessContext
+          .slice(0, 4)
+          .map((c) => `${c.key}=${this.sanitizer.sanitizeText(c.value)}`);
+        lines.push(`Correlated Business Context: ${ctxPairs.join(', ')}`);
+      }
+    }
+
+    return lines.join('\n');
+  }
+
+  /**
    * Builds the fast, concise 3-part diagnostic prompt (Problem -> Why It Happened -> How to Fix)
    * optimized for both local Ollama (qwen2.5-coder:1.5b) and Google Gemini.
    */
-  buildDiagnosticPrompt(trace: Trace, targetEntry?: LogEntry): { systemPrompt: string; userPrompt: string } {
+  buildDiagnosticPrompt(
+    trace: Trace,
+    targetEntry?: LogEntry,
+    targetIssue?: IssueGroup
+  ): { systemPrompt: string; userPrompt: string } {
     const lang = this.config().language;
+    const issue = targetIssue ?? this.activeIssueGroup() ?? undefined;
 
     const languageInstruction =
       lang === 'ar'
         ? 'LANGUAGE: Write PROBLEM, WHY, and HOW_TO_FIX in concise, direct Arabic (المشكلة، السبب، الحل). Keep section headers (### TYPE, ### ORIGIN, ### PROBLEM, ### WHY, ### HOW_TO_FIX) and technical tokens (Class.method, com.fawry.*, SQL, HTTP status codes, endpoints, code) in English. Zero greetings or filler.'
         : 'LANGUAGE: Write in crisp, direct engineering English (under 140 words total). Zero greetings, zero hedging, zero filler.';
 
+    const evidence = classifyDiagnosisFromEvidence(trace, { targetEntry, issue, lang });
+    const evidenceBlock = `
+Evidence scan (must align — never invent failures absent from context):
+- Recommended TYPE: ${evidence.type} (confidence: ${evidence.confidence})
+- Actionable issue: ${evidence.hasActionableIssue}
+- Signals: ${evidence.signals.length ? evidence.signals.join(', ') : 'none'}
+Rules for TYPE:
+- NO_ISSUE: no ERROR/FATAL, no failed hop, no unhandled exception, no real defect — state clearly that no fix is needed.
+- CODE: NPE/CCE/validation/business exceptions, N+1 loops, or com.fawry.* (app) stack frames causing failure.
+- SERVER_CONFIG: connection refused/time-out, 502/503/504, pool/OOM/thread exhaustion, broker/network/infra only.
+- MIXED: genuinely split or incomplete evidence — never guess when logs are clean.`;
+
     const systemPrompt = `You are a Principal Backend & Observability Engineer diagnosing a microservice trace.
 Rules:
-- Be strictly factual, brief, and specific. Cite exact service names, Class.method:line frames (prioritize com.fawry.*), HTTP endpoints/codes, or SQL queries from the context.
+- Ground every sentence ONLY in the supplied log/trace lines. Never invent classes, endpoints, or errors not present in context.
+- Be brief and specific. Cite exact service names, Class.method:line (prioritize com.fawry.*), HTTP status/codes, or SQL from context.
+- Prioritize the simplest, safest, fastest fix first (1-3 steps).
+${evidenceBlock}
 - Output ONLY these delimited Markdown sections in exact order:
 
-### TYPE [CODE or SERVER_CONFIG]
-Write "### TYPE CODE" (application bug, exception, N+1 query loop, null/validation error) or "### TYPE SERVER_CONFIG" (HikariPool exhaustion, socket/gateway timeout, connection refused, OOM, 502/503/504, SSL/CORS).
+### TYPE [NO_ISSUE | CODE | SERVER_CONFIG | MIXED]
+Pick exactly one token matching evidence (e.g. "### TYPE NO_ISSUE", "### TYPE CODE", "### TYPE SERVER_CONFIG", "### TYPE MIXED").
 
 ### ORIGIN
-<ClassName.method:line | service-name>
+<ClassName.method:line | service-name | — healthy trace>
 
 ### PROBLEM
-<1-2 short sentences: exactly what failed, where (service, class/line, or endpoint), and exact error/status/latency.>
+<1-2 short sentences. For NO_ISSUE: state no defect found in inspected logs.>
 
 ### WHY
-<1-2 short sentences: direct technical root cause—no guesswork or filler.>
+<1-2 short sentences. For NO_ISSUE: confirm normal execution from cited evidence.>
 
 ### HOW_TO_FIX
-1. <Concrete, actionable fix step under 18 words>
-2. <Concrete verification or guard step under 18 words>
-(2-3 short steps max. Append ONE minimal fenced code/config block <= 8 lines ONLY when a direct code/config change applies.)
+1. <Step under 18 words — for NO_ISSUE use "No action required; continue monitoring.">
+2. <Optional verification step>
+(2-3 short steps max. Code fence <= 8 lines ONLY for CODE fixes with a concrete patch.)
 
 ${languageInstruction}`;
+
+    if (issue) {
+      const issueContext = this.buildCompactIssueGroupContext(issue, trace);
+      const userPrompt = `${issueContext}\n\nDiagnose this recurring grouped issue (${issue.occurrences} occurrences across ${issue.traceIds.length} traces) directly using TYPE, ORIGIN, PROBLEM, WHY, HOW_TO_FIX.`;
+      return { systemPrompt, userPrompt };
+    }
 
     const compactContext = this.buildCompactTraceContext(trace, targetEntry);
     const userPrompt = targetEntry
@@ -842,7 +1038,7 @@ ${languageInstruction}`;
     const systemPrompt = `You are a Principal Site Reliability Engineer & Observability Expert.
 Analyze the provided sanitized trace metrics and return a JSON object adhering to this Strict JSON Schema to return:
 {
-  "type": "CODE" | "SERVER_CONFIG",
+  "type": "NO_ISSUE" | "CODE" | "SERVER_CONFIG" | "MIXED",
   "origin": "string",
   "problem": "string",
   "rootCause": "string",
@@ -860,14 +1056,23 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
   }
 
   /**
-   * Performs structured AI diagnosis for a specific trace (or targeted entry) and populates session cache.
+   * Performs structured AI diagnosis for a specific trace (or targeted entry / grouped issue) and populates session cache.
    */
-  async diagnoseTrace(trace: Trace, force = false, targetLang?: AiExplanationLang, targetEntry?: LogEntry): Promise<TraceDiagnosis> {
+  async diagnoseTrace(
+    trace: Trace,
+    force = false,
+    targetLang?: AiExplanationLang,
+    targetEntry?: LogEntry,
+    targetIssue?: IssueGroup
+  ): Promise<TraceDiagnosis> {
     if (targetLang && targetLang !== this.config().language) {
       this.config.update((c) => ({ ...c, language: targetLang }));
     }
     const currentLang = this.config().language;
-    const cacheKey = targetEntry
+    const issue = targetIssue ?? this.activeIssueGroup() ?? undefined;
+    const cacheKey = issue
+      ? `issue:${issue.id}:${currentLang}`
+      : targetEntry
       ? `${trace.traceId}:entry:${targetEntry.id}:${currentLang}`
       : `${trace.traceId}:${currentLang}`;
 
@@ -885,7 +1090,7 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
     this.abortController = new AbortController();
 
     const cfg = this.config();
-    const { systemPrompt, userPrompt } = this.buildDiagnosticPrompt(trace, targetEntry);
+    const { systemPrompt, userPrompt } = this.buildDiagnosticPrompt(trace, targetEntry, issue);
 
     try {
       if (cfg.provider === 'ollama') {
@@ -897,13 +1102,15 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
       }
 
       const raw = this.streamingText();
-      const diagnosis = this.parseIncrementalSections(raw, trace, false, targetEntry);
+      const diagnosis = this.parseIncrementalSections(raw, trace, false, targetEntry, issue, currentLang);
 
       // Save into cache signal per traceId:lang and traceId
       this.diagnosesCache.update((m) => {
         const updated = new Map(m);
         updated.set(cacheKey, diagnosis);
-        if (!targetEntry) {
+        if (issue) {
+          updated.set(`issue:${issue.id}`, diagnosis);
+        } else if (!targetEntry) {
           updated.set(trace.traceId, diagnosis);
         } else {
           updated.set(`${trace.traceId}:entry:${targetEntry.id}`, diagnosis);
@@ -921,7 +1128,7 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
       this.error.set(msg);
 
       // Even on stream error, produce a fallback diagnosis from trace data if possible
-      const fallback = this.parseIncrementalSections('', trace, false, targetEntry);
+      const fallback = this.parseIncrementalSections('', trace, false, targetEntry, issue, currentLang);
       this.currentDiagnosis.set(fallback);
       return fallback;
     } finally {
@@ -933,8 +1140,18 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
   /**
    * Incremental parser that parses streaming chunks or full markdown into 4 color-coded diagnostic blocks.
    */
-  parseIncrementalSections(raw: string, trace: Trace, isStreaming: boolean, targetEntry?: LogEntry): TraceDiagnosis {
-    const isTargetError = targetEntry?.level === 'ERROR' || targetEntry?.level === 'FATAL';
+  parseIncrementalSections(
+    raw: string,
+    trace: Trace,
+    isStreaming: boolean,
+    targetEntry?: LogEntry,
+    targetIssue?: IssueGroup,
+    lang: AiExplanationLang = 'en'
+  ): TraceDiagnosis {
+    const issue = targetIssue ?? this.activeIssueGroup() ?? undefined;
+    const evidence = classifyDiagnosisFromEvidence(trace, { targetEntry, issue, lang });
+    const isTargetError =
+      !!issue || targetEntry?.level === 'ERROR' || targetEntry?.level === 'FATAL';
     const isTargetWarn = targetEntry?.level === 'WARN';
 
     const hasCritical =
@@ -958,19 +1175,30 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
     const n1 = trace.n1Patterns[0];
     const errorEntry = trace.entries.find((e) => e.level === 'ERROR' || e.level === 'FATAL');
     const defaultService =
+      (issue && issue.services.length > 0 ? issue.services.join(', ') : '') ||
       targetEntry?.service ||
       n1?.service ||
       errorEntry?.service ||
       trace.services[trace.services.length - 1] ||
       'microservice';
-    const defaultOrigin = targetEntry
+    const defaultOrigin = issue
+      ? issue.topFrame ||
+        issue.logger ||
+        (issue.representativeEntry.sourceFile
+          ? `${issue.representativeEntry.sourceFile}:L${issue.representativeEntry.lineNumber}`
+          : `${defaultService} (Line L${issue.representativeEntry.lineNumber})`)
+      : targetEntry
       ? (targetEntry.sourceFile ? `${targetEntry.sourceFile}:L${targetEntry.lineNumber}` : `${defaultService} (Line L${targetEntry.lineNumber})`)
       : (n1
       ? `${defaultService} (Lines L${n1.lineNumbers.slice(0, 3).join(', L')})`
       : errorEntry
       ? `${defaultService} (Line L${errorEntry.lineNumber})`
       : `${defaultService} endpoint`);
-    const defaultTrigger = targetEntry
+    const defaultTrigger = issue
+      ? `${issue.exceptionType} (${issue.occurrences}x occurrences · ${issue.traceIds.length} ${
+          issue.traceIds.length === 1 ? 'trace' : 'traces'
+        }): ${this.sanitizer.sanitizeText(issue.normalizedMessage || issue.sampleMessage).slice(0, 110)}`
+      : targetEntry
       ? `Line L${targetEntry.lineNumber} [${targetEntry.level}]: ${targetEntry.message.slice(0, 100)}`
       : (n1
       ? `N+1 Loop: ${n1.count}x repeated calls (~${n1.wastedDurationMs}ms · ${n1.signature})`
@@ -997,9 +1225,7 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
       textToCheck.includes('sslhandshake') ||
       textToCheck.includes('cors policy');
 
-    const defaultType: 'CODE' | 'SERVER_CONFIG' = isServerConfigPattern ? 'SERVER_CONFIG' : 'CODE';
-
-    let type: 'CODE' | 'SERVER_CONFIG' = defaultType;
+    let type: DiagnosisType = evidence.type;
     let origin = defaultOrigin;
     let problem = '';
     let rootCause = '';
@@ -1016,6 +1242,10 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
 
     const defaultProblem = isStreaming
       ? 'Inspecting trace events, exceptions, and service hops...'
+      : issue
+      ? `Recurring ${issue.exceptionType} (${issue.occurrences}x occurrences across ${issue.traceIds.length} ${
+          issue.traceIds.length === 1 ? 'trace' : 'traces'
+        } in ${defaultService}): ${this.sanitizer.sanitizeText(issue.normalizedMessage || issue.sampleMessage).slice(0, 140)}`
       : targetEntry
       ? `${targetEntry.level} in ${targetEntry.service} (Line L${targetEntry.lineNumber}): ${targetEntry.message.slice(0, 140)}`
       : n1
@@ -1026,6 +1256,8 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
 
     const defaultRootCause = isStreaming
       ? 'Analyzing execution sequence and telemetry...'
+      : issue
+      ? `Grouped issue ${issue.id} (${issue.exceptionType}) triggered ${issue.occurrences} times at ${defaultOrigin}: ${this.sanitizer.sanitizeText(issue.sampleMessage).slice(0, 160)}`
       : targetEntry
       ? (isTargetError
         ? `Error exception raised on Line L${targetEntry.lineNumber} in ${targetEntry.service}: ${targetEntry.message}`
@@ -1084,11 +1316,39 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
         ]);
 
     if (!raw || !raw.trim()) {
-      problem = defaultProblem;
-      tldr = defaultRootCause;
-      rootCause = defaultRootCause;
-      steps = defaultSteps;
-      rootCauseSteps = defaultSteps;
+      if (!evidence.hasActionableIssue && !isStreaming) {
+        return {
+          traceId: trace.traceId,
+          type: 'NO_ISSUE',
+          origin: evidence.origin,
+          problem: evidence.problemSummary,
+          rootCause: evidence.whySummary,
+          steps: evidence.steps,
+          severity: 'healthy',
+          tldr: evidence.whySummary,
+          failingService: defaultService,
+          codeOrigin: evidence.origin,
+          errorOrBottleneckType:
+            lang === 'ar' ? 'لا توجد مشكلة — تنفيذ سليم' : 'No issue — healthy execution',
+          rootCauseSteps: evidence.steps,
+          fixExplanation: evidence.steps.join(' '),
+          fixCode: '',
+          activeSection: isStreaming ? 'type' : 'none',
+          isLiveStreaming: isStreaming,
+          timestamp: Date.now(),
+          rawResponse: raw,
+        };
+      }
+
+      problem = evidence.problemSummary || defaultProblem;
+      tldr = evidence.whySummary || defaultRootCause;
+      rootCause = evidence.whySummary || defaultRootCause;
+      steps = evidence.steps.length > 0 ? evidence.steps : defaultSteps;
+      rootCauseSteps = steps;
+      type = evidence.type;
+      severity = evidence.severity;
+      origin = evidence.origin || origin;
+      codeOrigin = origin;
       return {
         traceId: trace.traceId,
         type,
@@ -1102,18 +1362,8 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
         codeOrigin,
         errorOrBottleneckType,
         rootCauseSteps,
-        fixExplanation: isStreaming
-          ? 'Generating patch guidance...'
-          : defaultSteps.join(' '),
-        fixCode: isStreaming
-          ? ''
-          : targetEntry
-          ? (isTargetError
-            ? `try {\n    // Guarded execution for Line L${targetEntry.lineNumber}\n    return executeOperation();\n} catch (Exception ex) {\n    log.error("Error at Line L${targetEntry.lineNumber}: {}", ex.getMessage(), ex);\n    throw new ApplicationException("Recovered failure", ex);\n}`
-            : `// Resolution patch for ${targetEntry.service} (Line L${targetEntry.lineNumber})\n@Transactional(readOnly = true)\npublic Resource getValidatedData() {\n    return queryWithCache();\n}`)
-          : n1
-          ? `@Query("SELECT o FROM Order o JOIN FETCH o.branches WHERE o.id = :id")\nOrder findByIdWithBranches(@Param("id") Long id);`
-          : `// Defensive code guard\nif (entity == null) {\n    throw new ResourceNotFoundException("Resource not found");\n}`,
+        fixExplanation: isStreaming ? 'Generating patch guidance...' : steps.join(' '),
+        fixCode: '',
         activeSection: isStreaming ? 'type' : 'none',
         isLiveStreaming: isStreaming,
         timestamp: Date.now(),
@@ -1127,10 +1377,8 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
     if (candidateJson.startsWith('{') && candidateJson.endsWith('}')) {
       try {
         const parsed = JSON.parse(candidateJson);
-        const resolvedType: 'CODE' | 'SERVER_CONFIG' =
-          parsed.type === 'SERVER_CONFIG' || parsed.type === 'CODE'
-            ? parsed.type
-            : defaultType;
+        const parsedType = parseAiTypeToken(String(parsed.type || '')) ?? evidence.type;
+        const resolvedType = reconcileDiagnosisType(evidence, parsedType);
         const resolvedOrigin = parsed.origin || parsed.codeOrigin || defaultOrigin;
         const resolvedRootCause = parsed.why || parsed.rootCause || parsed.tldr || defaultRootCause;
         const resolvedProblem =
@@ -1144,21 +1392,26 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
           ? parsed.rootCauseSteps
           : defaultSteps;
 
+        const finalType = reconcileDiagnosisType(evidence, resolvedType);
+        const finalSeverity =
+          finalType === 'NO_ISSUE'
+            ? 'healthy'
+            : ((parsed.severity || severity).toLowerCase() as 'critical' | 'warning' | 'healthy');
         return {
           traceId: trace.traceId,
-          type: resolvedType,
+          type: finalType,
           origin: resolvedOrigin,
           problem: resolvedProblem,
           rootCause: resolvedRootCause,
           steps: resolvedSteps,
-          severity: (parsed.severity || severity).toLowerCase() as 'critical' | 'warning' | 'healthy',
+          severity: finalSeverity,
           tldr: resolvedRootCause,
           failingService: parsed.failingService || defaultService,
           codeOrigin: resolvedOrigin,
           errorOrBottleneckType: parsed.errorOrBottleneckType || defaultTrigger,
           rootCauseSteps: resolvedSteps,
           fixExplanation: parsed.fixExplanation || resolvedSteps.join(' '),
-          fixCode: parsed.fixCode || '',
+          fixCode: finalType === 'NO_ISSUE' ? '' : parsed.fixCode || '',
           rawResponse: raw,
           timestamp: Date.now(),
           activeSection: 'none',
@@ -1227,8 +1480,10 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
     // 1. TYPE
     if (sectionBodies.has('type')) {
       const typeSec = sectionBodies.get('type')!;
-      if (/SERVER_CONFIG/i.test(typeSec)) type = 'SERVER_CONFIG';
-      else if (/CODE/i.test(typeSec)) type = 'CODE';
+      const parsedType = parseAiTypeToken(typeSec);
+      if (parsedType) {
+        type = reconcileDiagnosisType(evidence, parsedType);
+      }
     }
 
     // 2. ORIGIN
@@ -1377,6 +1632,16 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
     }
     if (!fixExplanation) {
       fixExplanation = steps.join(' ');
+    }
+
+    type = reconcileDiagnosisType(evidence, type);
+    if (type === 'NO_ISSUE') {
+      severity = 'healthy';
+      fixCode = '';
+      if (steps.length === 0) {
+        steps = evidence.steps;
+        rootCauseSteps = evidence.steps;
+      }
     }
 
     return {
@@ -2003,6 +2268,8 @@ Instructions:
 - Lead with the direct answer in the first sentence.
 - Keep the reply short and concrete (2-4 crisp bullet points or <= 90 words; add a short fenced code snippet <= 8 lines only if requested or directly needed).
 - Cite exact classes, services, endpoints, or SQL from the trace—never guess.
+- If diagnosis TYPE is NO_ISSUE, affirm no defect was found and do not suggest code or server changes unless new log evidence appears in the question.
+- Keep TYPE (NO_ISSUE | CODE | SERVER_CONFIG | MIXED) consistent with the current diagnosis unless the user cites new log evidence.
 ${languageInstruction}`;
 
     // Keep only the last 4 messages (2 prior turns) so inference stays fast
@@ -2459,7 +2726,13 @@ ${languageInstruction}`;
 - **How to Fix:** Short actionable steps + minimal code snippet (\`\`\`java <= 8 lines).`;
     }
 
+    const noIssueNote =
+      diagnosis?.type === 'NO_ISSUE'
+        ? 'Diagnosis TYPE is NO_ISSUE: state clearly that logs show healthy execution and no remediation is required — do not invent an incident.'
+        : '';
+
     const systemPrompt = `You are a Principal Backend & Incident Lead drafting a sharp engineering update for a diagnosed trace.
+${noIssueNote}
 ${channelGuidelines}
 ${languageInstruction}`;
 
