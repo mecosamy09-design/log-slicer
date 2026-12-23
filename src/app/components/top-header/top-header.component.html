@@ -38,22 +38,22 @@
         <nav class="view-nav-switcher" aria-label="Primary views">
           <button
             type="button"
+            (click)="analyzer.setActiveView('issues'); closeAnalysisMenu()"
+            [class.active]="analyzer.activeView() === 'issues'"
+            class="view-nav-btn btn-tactile"
+          >
+            <mat-icon class="view-nav-icon">error_outline</mat-icon>
+            <span>Problems</span>
+          </button>
+
+          <button
+            type="button"
             (click)="analyzer.setActiveView('explorer'); closeAnalysisMenu()"
             [class.active]="analyzer.activeView() === 'explorer'"
             class="view-nav-btn btn-tactile"
           >
             <mat-icon class="view-nav-icon">view_timeline</mat-icon>
             <span>Timeline</span>
-          </button>
-
-          <button
-            type="button"
-            (click)="analyzer.setActiveView('issues'); closeAnalysisMenu()"
-            [class.active]="analyzer.activeView() === 'issues'"
-            class="view-nav-btn btn-tactile"
-          >
-            <mat-icon class="view-nav-icon">bug_report</mat-icon>
-            <span>Issues</span>
           </button>
 
           <div class="view-nav-more-anchor">
@@ -394,6 +394,7 @@
     </div>
   </mat-toolbar>
 
+  <div class="tool-row">
   <!-- 1b. Scoped ID filter — collapsed until opened or active -->
   <div
     class="scoped-bar-shell"
@@ -407,9 +408,8 @@
         aria-expanded="false"
       >
         <mat-icon class="scoped-bar-icon">filter_alt</mat-icon>
-        <span>Scope by ID</span>
-        <span class="scoped-compact-hint">supplierId · traceId · errorId…</span>
-      </button>
+        <span>Filter by ID</span>
+              </button>
     } @else {
       <div class="scoped-bar">
         @if (!analyzer.scopedFilter()) {
@@ -487,50 +487,10 @@
   <!-- 2. Quiet Tonal Telemetry Strip & Noise Filters -->
   @if (analyzer.report(); as report) {
     <div class="summary-strip">
-      <div class="telemetry-row">
-        <div
-          class="telemetry-cell"
-          [matTooltip]="
-            report.summary.filteredNoiseLines > 0
-              ? report.summary.filteredPercentage + '% noise stripped · use Noise Filters to adjust'
-              : null
-          "
-        >
-          <span class="telemetry-label">{{ i18n.t('totalLines') }}</span>
-          <span class="telemetry-val tabular-nums font-mono">
-            {{ report.summary.totalLinesProcessed.toLocaleString() }}
-          </span>
-        </div>
-
-        <span class="telemetry-sep" aria-hidden="true"></span>
-
-        <div class="telemetry-cell">
-          <span class="telemetry-label">{{ i18n.t('uniqueTraces') }}</span>
-          <span class="telemetry-val tabular-nums font-mono">
-            {{ report.summary.totalTraces }}
-          </span>
-        </div>
-
-        <span class="telemetry-sep telemetry-sep-optional" aria-hidden="true"></span>
-
-        <button
-          type="button"
-          (click)="focusSlowestTrace()"
-          class="telemetry-insights-chip btn-tactile"
-          matTooltip="Open slowest trace · N+1 counts in Issues &amp; Timeline radar"
-        >
-          @if (report.summary.n1PatternsCount > 0) {
-            <span class="telemetry-status-pill pill-danger tabular-nums font-mono">
-              <span class="status-dot"></span>
-              {{ report.summary.n1PatternsCount }} N+1
-            </span>
-          }
-          <span class="telemetry-insights-latency tabular-nums font-mono">
-            slowest {{ report.slowestTraces[0]?.durationMs?.toLocaleString() || 0 }} ms
-          </span>
-          <mat-icon class="latency-arrow-icon">arrow_forward</mat-icon>
-        </button>
-      </div>
+      <span class="summary-text">
+        {{ report.summary.totalLinesProcessed.toLocaleString() }} lines ·
+        {{ report.summary.totalTraces }} requests
+      </span>
 
       <!-- Progressive Disclosure Noise Filters Popover -->
       <div class="filters-popover-anchor">
@@ -665,6 +625,7 @@
   }
 
   <app-live-stream-bar></app-live-stream-bar>
+  </div>
 </header>
 
 @if (ai.isSettingsOpen()) {

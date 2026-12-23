@@ -1929,6 +1929,9 @@ export class LogAnalyzerService {
       }
       if (this.scopedFilter()) {
         this.activeView.set('scoped');
+      } else if (this.activeView() === 'explorer' && (report.issueGroups?.length || report.n1Patterns.length)) {
+        // Lead with what is wrong; the timeline is one click away
+        this.activeView.set('issues');
       }
       this.autoSaveSession();
 
@@ -1937,8 +1940,8 @@ export class LogAnalyzerService {
         for (const e of t.entries) traceIdByEntry.set(e.id, t.traceId);
       }
       const allEntries: LogEntry[] = [];
-      for (const t of report.traces) allEntries.push(...t.entries);
-      if (report.untracedEntries?.length) allEntries.push(...report.untracedEntries);
+      for (const t of report.traces) for (const e of t.entries) allEntries.push(e);
+      for (const e of report.untracedEntries ?? []) allEntries.push(e);
       this.criticalRadar.resetProcessedForFullReanalyze();
       this.criticalRadar.ingestEntries(allEntries, traceIdByEntry);
     } else {

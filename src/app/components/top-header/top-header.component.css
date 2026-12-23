@@ -1884,3 +1884,75 @@
 .top-header-root.is-settings-view app-live-stream-bar {
   display: none !important;
 }
+
+/* One quiet tool row instead of three stacked bars */
+.tool-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 8px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.tool-row > * {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.tool-row .scoped-bar-shell,
+.tool-row .summary-strip {
+  flex: 0 0 auto;
+}
+
+.tool-row .scoped-bar-shell.is-expanded,
+.tool-row app-live-stream-bar.is-open {
+  width: 100%;
+  flex: 1 0 100%;
+  order: 4;
+}
+
+.tool-row app-live-stream-bar {
+  width: auto;
+  flex: 0 0 auto;
+  min-width: 180px;
+}
+
+.tool-row .scoped-bar-compact-trigger {
+  width: auto;
+}
+
+.tool-row .summary-strip {
+  margin-inline-start: auto;
+  order: 3;
+  gap: 16px;
+}
+
+.summary-text {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.tool-row {
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .brand-title,
+  .loaded-files-tag,
+  .header-divider-v,
+  .view-nav-more-label,
+  .view-nav-icon,
+  .summary-text {
+    display: none !important;
+  }
+
+  .view-nav-btn[class] > span:not(.view-nav-more-label) {
+    display: inline !important;
+  }
+
+  .view-nav-more-anchor {
+    display: none;
+  }
+}

@@ -14,7 +14,7 @@ $light-theme: mat.define-theme(
     ),
     typography: (
       plain-family: (
-        'Google Sans Text',
+        'IBM Plex Sans',
         Roboto,
         -apple-system,
         BlinkMacSystemFont,
@@ -24,8 +24,8 @@ $light-theme: mat.define-theme(
         sans-serif,
       ),
       brand-family: (
-        'Google Sans',
-        'Google Sans Text',
+        'IBM Plex Sans',
+        'IBM Plex Sans',
         Roboto,
         -apple-system,
         BlinkMacSystemFont,
@@ -50,7 +50,7 @@ $dark-theme: mat.define-theme(
     ),
     typography: (
       plain-family: (
-        'Google Sans Text',
+        'IBM Plex Sans',
         Roboto,
         -apple-system,
         BlinkMacSystemFont,
@@ -60,8 +60,8 @@ $dark-theme: mat.define-theme(
         sans-serif,
       ),
       brand-family: (
-        'Google Sans',
-        'Google Sans Text',
+        'IBM Plex Sans',
+        'IBM Plex Sans',
         Roboto,
         -apple-system,
         BlinkMacSystemFont,
@@ -122,8 +122,8 @@ mat-icon,
 :root,
 html:not(.dark),
 [data-theme='light'] {
-  /* Light Mode Surfaces — anchored on exact #f3f5f6 main background */
-  --bg-app: #f3f5f6;
+  /* Light Mode Surfaces — anchored on exact #f6f7f9 main background */
+  --bg-app: #f6f7f9;
   --bg-surface: #ffffff;
   --bg-sidebar: #ffffff;
   --bg-card: #ffffff;
@@ -135,29 +135,29 @@ html:not(.dark),
   --border-default: rgba(15, 23, 42, 0.09);
   --border-light: rgba(15, 23, 42, 0.05);
   --border-hairline: rgba(15, 23, 42, 0.06);
-  --border-focus: #336ef3;
+  --border-focus: #2456d6;
 
-  /* Light Mode Brand & Header Accent (#336ef3) */
-  --color-primary: #336ef3;
-  --color-primary-hover: #245ce0;
-  --color-primary-light: rgba(51, 110, 243, 0.1);
+  /* Light Mode Brand & Header Accent (#2456d6) */
+  --color-primary: #2456d6;
+  --color-primary-hover: #1b45b0;
+  --color-primary-light: rgba(36, 86, 214, 0.1);
 
-  /* Top Bar / Header Accent Tokens (#336ef3 with crisp #FFFFFF contrast) */
-  --topbar-bg: #336ef3;
-  --topbar-text: #ffffff;
-  --topbar-text-muted: rgba(255, 255, 255, 0.86);
-  --topbar-brand-icon: #ffffff;
-  --topbar-divider: rgba(255, 255, 255, 0.2);
-  --topbar-surface: rgba(255, 255, 255, 0.14);
-  --topbar-surface-hover: rgba(255, 255, 255, 0.22);
-  --topbar-border: rgba(255, 255, 255, 0.24);
+  /* Top bar is a plain surface; colour is kept for actions and errors */
+  --topbar-bg: #ffffff;
+  --topbar-text: #151c28;
+  --topbar-text-muted: #56627a;
+  --topbar-brand-icon: #2456d6;
+  --topbar-divider: rgba(15, 23, 42, 0.1);
+  --topbar-surface: #f0f2f6;
+  --topbar-surface-hover: #e7eaf1;
+  --topbar-border: rgba(15, 23, 42, 0.1);
   --topbar-active-bg: #ffffff;
-  --topbar-active-text: #336ef3;
+  --topbar-active-text: #2456d6;
   --topbar-active-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
-  --topbar-cta-bg: #ffffff;
-  --topbar-cta-hover-bg: #f0f5ff;
-  --topbar-cta-text: #336ef3;
-  --topbar-cta-pill-bg: rgba(51, 110, 243, 0.1);
+  --topbar-cta-bg: #2456d6;
+  --topbar-cta-hover-bg: #1b45b0;
+  --topbar-cta-text: #ffffff;
+  --topbar-cta-pill-bg: rgba(255, 255, 255, 0.2);
 
   /* Crisp Slate Text Hierarchy */
   --text-primary: #0f172a;
@@ -189,7 +189,7 @@ html:not(.dark),
   --shadow-modal: var(--elev-4);
 
   /* Material Design 3 System Color Tokens - Light Mode */
-  --mat-sys-primary: #336ef3;
+  --mat-sys-primary: #2456d6;
   --mat-sys-on-primary: #ffffff;
   --mat-sys-primary-container: #ebf1fe;
   --mat-sys-on-primary-container: #0f296b;
@@ -209,7 +209,7 @@ html:not(.dark),
   --mat-sys-outline: rgba(15, 23, 42, 0.12);
   --mat-sys-outline-variant: rgba(15, 23, 42, 0.07);
 
-  --mat-sys-background: #f3f5f6;
+  --mat-sys-background: #f6f7f9;
   --mat-sys-on-background: #0f172a;
 
   --mat-sys-error: #ef4444;
@@ -218,10 +218,10 @@ html:not(.dark),
   --mat-sys-on-error-container: #991b1b;
 
   /* Material Design 3 Component Tokens - Light Mode */
-  --mat-app-background-color: #f3f5f6;
+  --mat-app-background-color: #f6f7f9;
   --mat-app-text-color: #0f172a;
-  --mat-toolbar-container-background-color: #336ef3;
-  --mat-toolbar-container-text-color: #ffffff;
+  --mat-toolbar-container-background-color: #ffffff;
+  --mat-toolbar-container-text-color: #151c28;
   --mat-card-elevated-container-color: #ffffff;
   --mat-card-filled-container-color: #ffffff;
   --mat-card-outlined-container-color: #ffffff;
@@ -230,21 +230,21 @@ html:not(.dark),
   --mat-card-container-shape: 8px;
   --mat-divider-color: rgba(15, 23, 42, 0.07);
 
-  --mat-button-filled-container-color: #336ef3;
+  --mat-button-filled-container-color: #2456d6;
   --mat-button-filled-label-text-color: #ffffff;
-  --mat-button-text-label-text-color: #336ef3;
+  --mat-button-text-label-text-color: #2456d6;
   --mat-button-outlined-label-text-color: #0f172a;
   --mat-button-outlined-outline-color: rgba(15, 23, 42, 0.1);
   --mat-button-container-shape: 6px;
   --mat-icon-button-icon-color: #475569;
-  --mat-icon-button-state-layer-color: #336ef3;
+  --mat-icon-button-state-layer-color: #2456d6;
   --mat-icon-color: inherit;
 
-  --mat-progress-bar-active-indicator-color: #336ef3;
+  --mat-progress-bar-active-indicator-color: #2456d6;
   --mat-progress-bar-track-color: #ebf1fe;
   --mdc-outlined-text-field-outline-color: rgba(15, 23, 42, 0.12);
-  --mdc-outlined-text-field-hover-outline-color: #336ef3;
-  --mdc-outlined-text-field-focus-outline-color: #336ef3;
+  --mdc-outlined-text-field-hover-outline-color: #2456d6;
+  --mdc-outlined-text-field-focus-outline-color: #2456d6;
   --on-warn-solid: #0f172a;
 
   --mat-dialog-container-shape: 8px;
@@ -264,19 +264,19 @@ html:not(.dark),
   --severity-trace-bg: rgba(100, 116, 139, 0.1);
   --severity-trace-border: rgba(100, 116, 139, 0.2);
 
-  --severity-debug-text: #336ef3;
-  --severity-debug-bg: rgba(51, 110, 243, 0.1);
-  --severity-debug-border: rgba(51, 110, 243, 0.2);
+  --severity-debug-text: #2456d6;
+  --severity-debug-bg: rgba(36, 86, 214, 0.1);
+  --severity-debug-border: rgba(36, 86, 214, 0.2);
 
-  --severity-info-text: #19aa3b;
+  --severity-info-text: #157a3a;
   --severity-info-bg: rgba(25, 170, 59, 0.1);
   --severity-info-border: rgba(25, 170, 59, 0.22);
 
-  --severity-warn-text: #f59e0b;
+  --severity-warn-text: #9a5b00;
   --severity-warn-bg: rgba(245, 158, 11, 0.12);
   --severity-warn-border: rgba(245, 158, 11, 0.24);
 
-  --severity-error-text: #ef4444;
+  --severity-error-text: #c4322a;
   --severity-error-bg: rgba(239, 68, 68, 0.1);
   --severity-error-border: rgba(239, 68, 68, 0.22);
 
@@ -285,9 +285,9 @@ html:not(.dark),
   --severity-fatal-border: rgba(239, 68, 68, 0.28);
 
   /* Live stream new-batch highlight (Light) */
-  --live-new-row-bg: rgba(51, 110, 243, 0.08);
-  --live-new-row-hover-bg: rgba(51, 110, 243, 0.12);
-  --live-new-row-border: rgba(51, 110, 243, 0.24);
+  --live-new-row-bg: rgba(36, 86, 214, 0.08);
+  --live-new-row-hover-bg: rgba(36, 86, 214, 0.12);
+  --live-new-row-border: rgba(36, 86, 214, 0.24);
 
   /* Semantic UI highlight colors */
   --badge-n1-bg: rgba(245, 158, 11, 0.12);
@@ -500,15 +500,9 @@ html.dark,
    Colors live exclusively in the Light / Dark token blocks above.
    ========================================================================== */
 :root {
-  --font-sans:
-    'Google Sans Text', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial,
-    sans-serif;
-  --font-display:
-    'Google Sans', 'Google Sans Text', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    Helvetica, Arial, sans-serif;
-  --font-mono:
-    'JetBrains Mono', 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    monospace;
+  --font-sans: 'IBM Plex Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --font-display: 'IBM Plex Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   /* Type scale (desktop density) */
   --text-2xs: 10.5px; /* micro labels / badges */

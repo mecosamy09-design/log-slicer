@@ -124,7 +124,7 @@ describe('App', () => {
     analyzerService.setSidebarOpen(false);
     analyzerService.setActiveView('crossfile');
 
-    // 1. Select Supplier ID 5544 -> shows all 4 threads (including untraced exception thread) for supplier 5544
+    // 1. Select Supplier ID 5544 -> shows all 3 threads for supplier 5544 (the stack trace stays with its request)
     analyzerService.toggleSupplierContextFilter({
       key: 'supplierId',
       label: 'Supplier ID',
@@ -135,13 +135,12 @@ describe('App', () => {
     expect(analyzerService.isSidebarOpen()).toBe(true);
     expect(analyzerService.activeView()).toBe('explorer');
     expect(analyzerService.filteredTraces().map((t) => t.traceId).sort()).toEqual([
-      'UNTRACED (be-api.log)',
       'e99812cc001a44bc',
       'f24604e102cba160',
       'trace-payment-302',
     ]);
 
-    // 2. Select Business Entity ID -7 -> resolves all 4 threads for that supplier
+    // 2. Select Business Entity ID -7 -> resolves all 3 threads for that supplier
     analyzerService.toggleSupplierContextFilter({
       key: 'beId',
       label: 'Business Entity ID',
@@ -152,7 +151,6 @@ describe('App', () => {
     expect(analyzerService.activeSupplierFilter()?.value).toBe('-7');
     expect(analyzerService.activeSupplierFilter()?.linkedSupplierId).toBe('5544');
     expect(analyzerService.filteredTraces().map((t) => t.traceId).sort()).toEqual([
-      'UNTRACED (be-api.log)',
       'e99812cc001a44bc',
       'f24604e102cba160',
       'trace-payment-302',

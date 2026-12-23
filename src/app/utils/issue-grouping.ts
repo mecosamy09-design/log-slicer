@@ -248,6 +248,18 @@ export function computeIssueFingerprint(entry: LogEntry): ExtractedIssueMetadata
     }
   }
 
+  const tracebackIdx = lines.findIndex((l) => l.includes('Traceback (most recent call last)'));
+  if (!deepestCauseClass && tracebackIdx >= 0) {
+    for (let i = lines.length - 1; i > tracebackIdx; i--) {
+      const m = lines[i].trim().match(/^([A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning))(?::\s*(.*))?$/);
+      if (m) {
+        deepestCauseClass = m[1];
+        deepestCauseMessage = m[2] || m[1];
+        break;
+      }
+    }
+  }
+
   // 3. Extract stack frames (prioritizing frames under deepest Caused by:, then app frames, then non-framework frames)
   interface ParsedFrame {
     display: string;

@@ -168,6 +168,13 @@
           }
         </div>
 
+        @if (analyzer.activeIssueFilter(); as problem) {
+          <div class="problem-filter">
+            <span>Only requests with {{ problem.exceptionType }}</span>
+            <button type="button" (click)="analyzer.clearIssueGroupFilter()">Show all</button>
+          </div>
+        }
+
         <!-- Virtual Scroll Trace List (exact itemSize="68") -->
         <cdk-virtual-scroll-viewport
           #traceScrollViewport
@@ -198,6 +205,8 @@
                 </span>
 
                 <div class="sidebar-row-header-right">
+                  <!-- Lines without a trace ID are not one request, so a total time means nothing -->
+                  @if (!trace.traceId.startsWith('UNTRACED')) {
                   <span
                     class="sidebar-trace-time tabular-nums font-mono"
                     [class.text-semantic-error]="trace.durationMs > 100"
@@ -205,6 +214,7 @@
                   >
                     {{ trace.durationMs.toLocaleString() }}ms
                   </span>
+                  }
                 </div>
               </div>
 
@@ -398,7 +408,9 @@
           }
 
           <!-- CONTEXT SEARCH (directly below the top summary cards) -->
-          @if (contextDropdownGroups().length > 0) {
+          @if (
+            contextDropdownGroups().length > 0 && (showMetricFilters() || analyzer.hasActiveContextFilters())
+          ) {
             <section class="context-search-card animate-waterfall-reveal">
               <div class="context-search-header">
                 <div class="context-search-title-row">
@@ -538,10 +550,10 @@
                 (click)="toggleMetricFilters()"
                 [class.active]="showMetricFilters()"
                 class="metric-filters-toggle btn-tactile"
-                matTooltip="Show severity metric filters"
+                matTooltip="Show severity and context filters"
               >
                 <mat-icon>tune</mat-icon>
-                <span>{{ showMetricFilters() ? 'Hide filters' : 'Metrics' }}</span>
+                <span>{{ showMetricFilters() ? 'Hide filters' : 'Filters' }}</span>
               </button>
               <div class="segmented-control">
                 <button

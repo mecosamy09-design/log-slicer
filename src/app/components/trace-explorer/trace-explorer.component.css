@@ -2222,3 +2222,29 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.problem-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--color-primary-light);
+  font-size: 12.5px;
+}
+
+.problem-filter span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.problem-filter button {
+  flex-shrink: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

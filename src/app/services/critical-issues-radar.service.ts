@@ -193,7 +193,11 @@ export class CriticalIssuesRadarService {
 
     this.records.set(map);
     this.notifications.set(nextNotifs.slice(0, 25));
-    this.notifyIssueRecorded(freshIssues[freshIssues.length - 1]);
+    // Loaded files are already listed in the Problems view; only live traffic needs a popup
+    const latest = freshIssues[freshIssues.length - 1];
+    if (latest?.entryId.startsWith(LIVE_ENTRY_ID_PREFIX)) {
+      this.notifyIssueRecorded(latest);
+    }
   }
 
   /**

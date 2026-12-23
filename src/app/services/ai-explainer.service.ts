@@ -56,7 +56,7 @@ const DEFAULT_AI_CONFIG: AiConfig = {
   openaiApiKey: '',
   openaiModel: 'gpt-4o-mini',
   geminiApiKey: '',
-  geminiModel: 'gemini-1.5-flash',
+  geminiModel: 'gemini-3.8-flash',
   geminiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
   language: 'en',
   speedProfile: 'turbo',
@@ -70,7 +70,7 @@ const DEFAULT_AI_CONFIG: AiConfig = {
  * - Bare base URL: https://generativelanguage.googleapis.com/v1beta
  * - Origin only: https://generativelanguage.googleapis.com
  * - OpenAI-style path: https://generativelanguage.googleapis.com/v1beta/openai
- * - Full endpoint: https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=...
+ * - Full endpoint: https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=...
  */
 export function normalizeGeminiConfig(
   baseUrl: string,
@@ -82,7 +82,7 @@ export function normalizeGeminiConfig(
   extractedKey: string;
 } {
   let cleanUrl = (baseUrl || '').trim();
-  let cleanModel = (model || '').trim() || 'gemini-1.5-flash';
+  let cleanModel = (model || '').trim() || 'gemini-3.8-flash';
   let cleanKey = (apiKey || '').trim();
 
   // If apiKey was embedded as query param ?key=... in the URL
@@ -201,7 +201,7 @@ export class AiExplainerService {
   readonly activeModelName = computed(() => {
     const cfg = this.config();
     if (cfg.provider === 'ollama') return cfg.ollamaModel;
-    if (cfg.provider === 'gemini') return cfg.geminiModel || 'gemini-1.5-flash';
+    if (cfg.provider === 'gemini') return cfg.geminiModel || 'gemini-3.8-flash';
     return cfg.openaiModel;
   });
 
@@ -232,12 +232,16 @@ export class AiExplainerService {
           if (isOpenAiGoogle && !cfg.geminiApiKey) {
             cfg.geminiApiKey = cfg.openaiApiKey;
             cfg.geminiBaseUrl = cfg.openaiBaseUrl;
-            cfg.geminiModel = cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-1.5-flash';
+            cfg.geminiModel = cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-3.8-flash';
             cfg.provider = 'gemini';
           } else if (cfg.geminiApiKey && cfg.geminiApiKey.trim()) {
             if (parsed.provider === 'gemini' || !parsed.provider) {
               cfg.provider = 'gemini';
             }
+          }
+          // Gemini 1.x and 2.0 models are retired, so a saved choice of one would always fail
+          if (/^gemini-(1\.|2\.0)/.test(cfg.geminiModel)) {
+            cfg.geminiModel = DEFAULT_AI_CONFIG.geminiModel;
           }
           return cfg;
         }
@@ -1905,7 +1909,7 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
 
   /**
    * Streams chat completions from Google Gemini API (v1beta) using Server-Sent Events (?alt=sse).
-   * Supports gemini-1.5-flash, gemini-2.0-flash, gemini-1.5-pro and custom proxy endpoints.
+   * Supports gemini-3.8-flash, gemini-3.5-flash-lite, gemini-3.1-pro-preview and custom proxy endpoints.
    */
   private async streamGeminiChat(
     cfg: AiConfig,
@@ -1917,7 +1921,7 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
     const rawUrl = cfg.geminiBaseUrl || 'https://generativelanguage.googleapis.com/v1beta';
     const rawKey = cfg.geminiApiKey || cfg.openaiApiKey || '';
     const rawModel =
-      cfg.geminiModel || (cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-1.5-flash');
+      cfg.geminiModel || (cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-3.8-flash');
 
     const { normalizedBaseUrl, normalizedModel, extractedKey } = normalizeGeminiConfig(
       rawUrl,
@@ -2095,7 +2099,7 @@ Analyze the provided sanitized trace metrics and return a JSON object adhering t
           ...cfg,
           geminiApiKey: cfg.geminiApiKey || cfg.openaiApiKey,
           geminiBaseUrl: cfg.openaiBaseUrl,
-          geminiModel: cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-1.5-flash',
+          geminiModel: cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-3.8-flash',
         },
         systemPrompt,
         userPrompt,
@@ -2435,7 +2439,7 @@ ${languageInstruction}`;
     const rawUrl = cfg.geminiBaseUrl || 'https://generativelanguage.googleapis.com/v1beta';
     const rawKey = cfg.geminiApiKey || cfg.openaiApiKey || '';
     const rawModel =
-      cfg.geminiModel || (cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-1.5-flash');
+      cfg.geminiModel || (cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-3.8-flash');
 
     const { normalizedBaseUrl, normalizedModel, extractedKey } = normalizeGeminiConfig(
       rawUrl,
@@ -2578,7 +2582,7 @@ ${languageInstruction}`;
           ...cfg,
           geminiApiKey: cfg.geminiApiKey || cfg.openaiApiKey,
           geminiBaseUrl: cfg.openaiBaseUrl,
-          geminiModel: cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-1.5-flash',
+          geminiModel: cfg.openaiModel.startsWith('gemini') ? cfg.openaiModel : 'gemini-3.8-flash',
         },
         systemPrompt,
         history,

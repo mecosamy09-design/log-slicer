@@ -7,6 +7,7 @@ import {
   StackTraceGroup,
   Trace,
 } from '../models/log-entry.model';
+import { tagRootCauses } from './root-cause';
 
 export interface HttpRpcCall {
   step: number;
@@ -492,23 +493,8 @@ export function extractTraceDiagnosticSummary(trace: Trace): TraceDiagnosticSumm
   let cascadingErrorsCount = 0;
 
   if (errorEntries.length > 0) {
-    // Tag the earliest or deepest underlying error as ROOT CAUSE, and subsequent as CASCADING
-    // Priority: entry with multi-line stack trace or earliest exception
-    let rootError = errorEntries.find((e) => e.rawLines && e.rawLines.length > 1);
-    if (!rootError) {
-      rootError = errorEntries.find((e) => e.message.includes('Exception')) || errorEntries[0];
-    }
-
-    // Mark root cause entry and cascading entries
-    for (const e of errorEntries) {
-      if (e.id === rootError.id) {
-        e.isRootCause = true;
-        e.isCascadingError = false;
-      } else {
-        e.isRootCause = false;
-        e.isCascadingError = true;
-      }
-    }
+    tagRootCauses(errorEntries, trace.traceId.startsWith('UNTRACED'));
+    const rootError = errorEntries.find((e) => e.isRootCause)!;
 
     cascadingErrorsCount = Math.max(0, errorEntries.length - 1);
     rootCauseEntryId = rootError.id;

@@ -157,29 +157,29 @@
               <div class="gemini-models-grid shadow-input">
                 <button
                   type="button"
-                  (click)="onGeminiModelChange('gemini-1.5-flash')"
-                  [class.active]="ai.config().geminiModel === 'gemini-1.5-flash'"
+                  (click)="onGeminiModelChange('gemini-3.8-flash')"
+                  [class.active]="ai.config().geminiModel === 'gemini-3.8-flash'"
                   class="gemini-model-btn btn-tactile"
                 >
-                  <span class="model-btn-name">gemini-1.5-flash</span>
+                  <span class="model-btn-name">gemini-3.8-flash</span>
                   <span class="model-btn-desc">Fast · Recommended</span>
                 </button>
                 <button
                   type="button"
-                  (click)="onGeminiModelChange('gemini-2.0-flash')"
-                  [class.active]="ai.config().geminiModel === 'gemini-2.0-flash'"
+                  (click)="onGeminiModelChange('gemini-3.5-flash-lite')"
+                  [class.active]="ai.config().geminiModel === 'gemini-3.5-flash-lite'"
                   class="gemini-model-btn btn-tactile"
                 >
-                  <span class="model-btn-name">gemini-2.0-flash</span>
+                  <span class="model-btn-name">gemini-3.5-flash-lite</span>
                   <span class="model-btn-desc">Next-Gen Speed</span>
                 </button>
                 <button
                   type="button"
-                  (click)="onGeminiModelChange('gemini-1.5-pro')"
-                  [class.active]="ai.config().geminiModel === 'gemini-1.5-pro'"
+                  (click)="onGeminiModelChange('gemini-3.1-pro-preview')"
+                  [class.active]="ai.config().geminiModel === 'gemini-3.1-pro-preview'"
                   class="gemini-model-btn btn-tactile"
                 >
-                  <span class="model-btn-name">gemini-1.5-pro</span>
+                  <span class="model-btn-name">gemini-3.1-pro-preview</span>
                   <span class="model-btn-desc">Deep Reasoning</span>
                 </button>
               </div>
@@ -187,7 +187,7 @@
                 type="text"
                 [ngModel]="ai.config().geminiModel"
                 (ngModelChange)="onGeminiModelChange($event)"
-                placeholder="Or custom model (e.g. gemini-1.5-flash)"
+                placeholder="Or custom model (e.g. gemini-3.8-flash)"
                 class="settings-text-input shadow-input focus-halo"
                 style="margin-top: 6px;"
               />
@@ -466,7 +466,7 @@
               type="text"
               [ngModel]="ai.config().openaiModel"
               (ngModelChange)="onOpenAiModelChange($event)"
-              placeholder="gpt-4o-mini or gemini-1.5-flash"
+              placeholder="gpt-4o-mini or gemini-3.8-flash"
               class="settings-text-input shadow-input focus-halo"
             />
           </div>

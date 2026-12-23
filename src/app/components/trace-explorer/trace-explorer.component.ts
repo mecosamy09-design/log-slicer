@@ -186,7 +186,7 @@ export class TraceExplorerComponent {
   );
 
   /** Progressive disclosure: metric summary cards are visible on entry; can be collapsed via the controls bar */
-  readonly showMetricFilters = signal(true);
+  readonly showMetricFilters = signal(false);
 
   // Cached Pretty Payloads to avoid re-formatting on every change detection
   private readonly prettyPayloadCache = new Map<string, string>();
@@ -372,6 +372,12 @@ export class TraceExplorerComponent {
   @ViewChild('waterfallScrollViewport') waterfallScrollViewport?: CdkVirtualScrollViewport;
 
   constructor() {
+    // The list is measured as empty while this view is hidden, so measure again when it is shown
+    effect(() => {
+      if (this.analyzer.activeView() === 'explorer') {
+        setTimeout(() => this.traceScrollViewport?.checkViewportSize(), 50);
+      }
+    });
     effect(() => {
       const line = this.analyzer.targetLogLine();
       if (line !== null) {

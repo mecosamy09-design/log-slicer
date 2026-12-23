@@ -14,7 +14,7 @@ export class LogSanitizerService {
   // Regex to match API keys, passwords, secrets, and auth tokens in key-value pairs
   // e.g., api_key=xyz, password: "abc", secret='123', apiKey=...
   private readonly secretKeyRegex =
-    /((?:api[_-]?key|apiKey|secret[_-]?key|secretKey|client[_-]?secret|password|passwd|pwd|secret|private[_-]?key|access[_-]?token|auth[_-]?token)\s*[:=]\s*["']?)([^"' \s,;}{]+)(["']?)/gi;
+    /((?:api[_-]?key|apiKey|secret[_-]?key|secretKey|client[_-]?secret|password|passwd|pwd|secret|private[_-]?key|access[_-]?token|auth[_-]?token)["']?\s*[:=]\s*["']?)([^"' \s,;}{]+)(["']?)/gi;
 
   // Regex for URL query parameters carrying sensitive tokens
   private readonly urlSecretRegex =
@@ -42,7 +42,8 @@ export class LogSanitizerService {
 
     let sanitized = text;
 
-    // 1. Redact Bearer tokens
+    // 1. Redact Basic auth and Bearer tokens
+    sanitized = sanitized.replace(/(authorization["']?\s*[:=]\s*["']?basic\s+)[a-zA-Z0-9+/=]+/gi, '$1[REDACTED]');
     sanitized = sanitized.replace(this.bearerRegex, 'Bearer [REDACTED]');
 
     // 2. Redact JWTs

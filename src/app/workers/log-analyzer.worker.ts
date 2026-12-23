@@ -20,6 +20,8 @@ import {
   normalizeErrorMessage,
   normalizeStackFrame,
 } from '../utils/issue-grouping';
+import { tagRootCauses } from '../utils/root-cause';
+import { splitIntoBursts } from '../utils/bursts';
 
 export { computeIssueFingerprint, groupErrorEntries, normalizeErrorMessage, normalizeStackFrame };
 
@@ -276,6 +278,19 @@ export function isContinuationLine(
     return true;
   }
 
+  // Exception header printed on its own line, under the log line that reported it
+  if (EXCEPTION_HEADER_RE.test(trimmed)) return true;
+
+  // Final "KeyError: ..." line of a Python traceback
+  if (PY_ERROR_LINE_RE.test(trimmed) && prevEntry.message.includes('Traceback (most recent call last)')) {
+    return true;
+  }
+
+  // Go panic dump
+  if (/^panic:/.test(prevEntry.message) && /^(goroutine \d+|\[signal |exit status|created by |[\w./*()-]+\(.*\)$)/.test(trimmed)) {
+    return true;
+  }
+
   // Multi-line SQL continuation clauses
   if (
     prevEntry.isSql &&
@@ -287,6 +302,9 @@ export function isContinuationLine(
 
   return false;
 }
+
+const EXCEPTION_HEADER_RE = /^(?:[a-z_][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error|Throwable|Fault)(?:\$\w+)?(?::|$)/;
+const PY_ERROR_LINE_RE = /^[A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning)(?::|$)/;
 
 function detectServiceFromFileName(fileName: string): string {
   // Strip any file extension (.log, .txt, .json, .out, .err, .stdout, etc.)
@@ -365,14 +383,15 @@ function parseJSONLogEntry(
   }
 
   // Level
-  const lvlRaw = String(
-    json['level'] ?? json['severity'] ?? json['log_level'] ?? json['log.level'] ?? 'INFO'
-  ).toUpperCase();
-  const level: LogLevel = sanitizeLogLevel(lvlRaw);
+  const lvlValue =
+    json['level'] ?? json['severity'] ?? json['log_level'] ?? json['log.level'] ?? json['log']?.level ?? 'INFO';
+  const level: LogLevel =
+    typeof lvlValue === 'number' ? numericLogLevel(lvlValue) : sanitizeLogLevel(String(lvlValue));
 
   // Service
   let service = String(
-    json['service'] ??
+    json['service']?.name ??
+      json['service'] ??
       json['service_name'] ??
       json['service.name'] ??
       json['app'] ??
@@ -417,7 +436,8 @@ function parseJSONLogEntry(
   }
 
   // Message
-  let message = json['message'] ?? json['msg'] ?? json['log'] ?? json['body'] ?? '';
+  let message =
+    json['message'] ?? json['msg'] ?? (typeof json['log'] === 'string' ? json['log'] : undefined) ?? json['body'] ?? '';
   if (!message) {
     if (json['sql'] || json['query']) {
       message = String(json['sql'] ?? json['query']);
@@ -457,7 +477,7 @@ function parseJSONLogEntry(
     traceId: traceId ? String(traceId) : undefined,
     spanId: spanId ? String(spanId) : undefined,
     message: String(message),
-    rawLines: [rawLine],
+    rawLines: [rawLine, ...jsonStackLines(json)],
     durationMs,
     hasDuration,
     isSql: false,
@@ -484,7 +504,7 @@ const KV_SPAN_RE = /\b(?:spanId|span_id|spanID|span\.id|X-B3-SpanId)[:=\s"']+([a
 const KV_SERVICE_RE = /\b(?:service|service_name|service\.name|app|appName)[:=\s"']+([a-zA-Z0-9_\-.]+)\b/i;
 const BRACKETED_UUID_RE = /\[([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\]/;
 const LOG_LEVEL_RE = /\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b/;
-const DURATION_IN_MSG_RE = /\b(?:duration|latency|elapsed|took|in)[:=\s]+([0-9.]+(?:ms|s|µs|ns)?)\b/i;
+const DURATION_IN_MSG_RE = /\b(?:(?:duration|latency|elapsed|took)[:=\s]+|in\s+(?=[0-9.]+(?:ms|s|µs|ns)\b))([0-9.]+(?:ms|s|µs|ns)?)\b/i;
 const SPRING_SEPARATOR_RE = /---\s+\[([^\]]*)\]\s+([^:]+):\s*(.*)/;
 const ASYNC_ID_KV_RE = /\b(?:asyncId|async_id|async-id|asyncID|async_thread_id|asyncThreadId|async_task_id)[:=\s"']+([a-zA-Z0-9_\-.]+)\b/i;
 
@@ -493,6 +513,18 @@ interface ExtractedTimestamp {
   parsedTimeMs?: number;
   hasTimestamp: boolean;
   remainder: string;
+}
+
+/** Day first (19/11/2026, 03/12/2026 = 3 December) unless the second number can only be a day */
+function parseDayMonthYear(raw: string): Date | undefined {
+  const m = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/);
+  if (!m) return undefined;
+  const [, a, b, year, hh, mm, ss, frac = '', zone = ''] = m;
+  const monthFirst = +b > 12;
+  const month = (monthFirst ? a : b).padStart(2, '0');
+  const day = (monthFirst ? b : a).padStart(2, '0');
+  const ms = frac.padEnd(3, '0').slice(0, 3);
+  return new Date(`${year}-${month}-${day}T${hh}:${mm}:${ss}.${ms}${zone}`);
 }
 
 function extractTimestampAndRemainder(trimmed: string): ExtractedTimestamp | null {
@@ -516,16 +548,10 @@ function extractTimestampAndRemainder(trimmed: string): ExtractedTimestamp | nul
   if (dmyM) {
     const raw = dmyM[1].replace(',', '.');
     const remainder = trimmed.slice(dmyM[0].length).trim();
-    // Normalize DD/MM/YYYY to MM/DD/YYYY if DD > 12
-    const parts = raw.split(/[-/.]/);
-    let parseable = raw;
-    if (parts.length >= 3 && parseInt(parts[0], 10) > 12) {
-      parseable = `${parts[1]}/${parts[0]}/${parts.slice(2).join('/')}`;
-    }
-    const d = new Date(parseable);
-    const parsedTimeMs = !isNaN(d.getTime()) ? d.getTime() : undefined;
+    const d = parseDayMonthYear(raw);
+    const parsedTimeMs = d && !isNaN(d.getTime()) ? d.getTime() : undefined;
     return {
-      timestamp: parsedTimeMs !== undefined ? d.toISOString() : undefined,
+      timestamp: parsedTimeMs !== undefined ? d!.toISOString() : undefined,
       parsedTimeMs,
       hasTimestamp: parsedTimeMs !== undefined,
       remainder,
@@ -648,15 +674,14 @@ export function createFallbackLogEntry(
 
   // Infer level from text
   let level: LogLevel = 'INFO';
+  const loose = detectLooseLevel(trimmed);
   const lvlMatch = trimmed.match(LOG_LEVEL_RE);
-  if (lvlMatch) {
+  if (loose) {
+    level = loose;
+  } else if (lvlMatch) {
     level = sanitizeLogLevel(lvlMatch[1]);
-  } else if (/error|exception|fail|fatal|panic|severe/i.test(trimmed)) {
+  } else if (/(?:Exception|Error)\b(?::|$)|\b(?:error|exception|failed|fatal)\b\s*:/i.test(trimmed) || /\b(?:failed to|unable to)\b/i.test(trimmed)) {
     level = 'ERROR';
-  } else if (/warn|warning/i.test(trimmed)) {
-    level = 'WARN';
-  } else if (/debug/i.test(trimmed)) {
-    level = 'DEBUG';
   }
 
   // Infer Trace ID / Request ID
@@ -721,6 +746,22 @@ export function createFallbackLogEntry(
   return entry;
 }
 
+const LEADING_LEVEL_RE = /^(?:-\s+)?\[?(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL|SEVERE)\]?(?:\s*[-:|]\s*|\s+)/i;
+/** "c.a.o.OrderService : text" or "app.views - ERROR - text"; never cuts at a colon inside the sentence */
+const LOGGER_PREFIX_RE = /^((?:[\w$]+\.)+[\w$]+|[A-Z][\w$]*(?:Service|Controller|Client|Repository|Handler|Filter|Worker|Listener|Impl))\s*(?::|\s-)\s+(.*)$/;
+
+function splitLoggerAndMessage(remainder: string): { logger?: string; message: string } {
+  let text = remainder.replace(/^-\s+/, '').replace(LEADING_LEVEL_RE, '');
+  // Skip bracketed context such as [service,trace,span] or [thread]
+  text = text.replace(/^(?:\[[^\]]*\]\s*)+/, '');
+  text = text.replace(/^(?:\d+\s+---\s+)/, '');
+  const m = text.match(LOGGER_PREFIX_RE);
+  if (m && !/(?:Exception|Error)$/.test(m[1])) {
+    return { logger: m[1], message: m[2].replace(LEADING_LEVEL_RE, '').trim() || text };
+  }
+  return { message: text.trim() || remainder };
+}
+
 function parsePlainTextLogEntry(
   rawLine: string,
   lineNum: number,
@@ -737,11 +778,14 @@ function parsePlainTextLogEntry(
   // Log Level
   let level: LogLevel = 'INFO';
   const lvlMatch = remainder.match(LOG_LEVEL_RE);
-  if (lvlMatch) {
+  const levelFirst = trimmed.match(/^\[?(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\]?/i);
+  const loose = detectLooseLevel(remainder);
+  if (loose) {
+    level = loose;
+  } else if (lvlMatch) {
     level = sanitizeLogLevel(lvlMatch[1]);
-  } else if (/^\[?(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\]?/i.test(trimmed)) {
-    const m = trimmed.match(/^\[?(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\]?/i);
-    if (m) level = sanitizeLogLevel(m[1]);
+  } else if (levelFirst) {
+    level = sanitizeLogLevel(levelFirst[1]);
   }
 
   // Service, TraceId, SpanId from Sleuth bracket
@@ -798,13 +842,9 @@ function parsePlainTextLogEntry(
     logger = springSep[2]?.trim();
     message = springSep[3]?.trim() ?? remainder;
   } else {
-    const colonIdx = remainder.lastIndexOf(': ');
-    if (colonIdx >= 0 && colonIdx < remainder.length - 2) {
-      const prefix = remainder.slice(0, colonIdx).trim();
-      const parts = prefix.split(/\s+/);
-      logger = parts[parts.length - 1];
-      message = remainder.slice(colonIdx + 2).trim();
-    }
+    const split = splitLoggerAndMessage(remainder);
+    logger = split.logger;
+    message = split.message;
   }
 
   // Async ID Extraction (MDC key-value or thread or sub-span)
@@ -859,10 +899,38 @@ function parsePlainTextLogEntry(
   return entry;
 }
 
+/** Bunyan / Pino numeric levels */
+function numericLogLevel(n: number): LogLevel {
+  if (n >= 60) return 'FATAL';
+  if (n >= 50) return 'ERROR';
+  if (n >= 40) return 'WARN';
+  if (n >= 30) return 'INFO';
+  return n >= 20 ? 'DEBUG' : 'TRACE';
+}
+
+function jsonStackLines(json: Record<string, any>): string[] {
+  const err = json['err'] ?? json['error'] ?? json['exception'];
+  const stack = json['stack_trace'] ?? json['stacktrace'] ?? json['stack'] ?? err?.stack;
+  if (typeof stack === 'string') return stack.split(/\r?\n/).filter((l) => l.trim());
+  const text = typeof err === 'string' ? err : err?.message;
+  return typeof text === 'string' ? [`Error: ${text}`] : [];
+}
+
+/** Level written as level=error, [error], SEVERE or panic: */
+function detectLooseLevel(text: string): LogLevel | undefined {
+  const m =
+    text.match(/\b(?:level|lvl|severity)=["']?(trace|debug|info|warn(?:ing)?|error|fatal|critical)\b/i) ??
+    text.match(/^\[(trace|debug|info|warn(?:ing)?|error|fatal|critical)\]/i);
+  if (m) return sanitizeLogLevel(m[1]);
+  if (/^SEVERE\b/.test(text)) return 'ERROR';
+  if (/^panic:/.test(text)) return 'FATAL';
+  return undefined;
+}
+
 function sanitizeLogLevel(val: string): LogLevel {
   val = val.toUpperCase();
   if (val === 'WARNING') return 'WARN';
-  if (val === 'CRITICAL') return 'ERROR';
+  if (val === 'CRITICAL' || val === 'SEVERE') return 'ERROR';
   if (['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'].includes(val)) {
     return val as LogLevel;
   }
@@ -903,14 +971,8 @@ export function extractAndNormalizeSQL(msg: string): { signature: string; sample
     rawSQL = msg.trim();
   } else {
     const lower = msg.toLowerCase();
-    const keywords = ['select ', 'insert into ', 'update ', 'delete from '];
-    let earliest = -1;
-    for (const kw of keywords) {
-      const idx = lower.indexOf(kw);
-      if (idx >= 0 && (earliest === -1 || idx < earliest)) {
-        earliest = idx;
-      }
-    }
+    const shape = lower.match(/\b(?:select\s.+?\sfrom\s|insert\s+into\s|update\s+[\w.`"]+\s+set\s|delete\s+from\s)/);
+    const earliest = shape?.index ?? -1;
     if (earliest >= 0) {
       rawSQL = msg.slice(earliest).trim();
     }
@@ -1255,6 +1317,16 @@ export function reFilterCachedLogs(
   };
 }
 
+function timeRange(times: number[]): [number, number] {
+  let min = times[0];
+  let max = times[0];
+  for (const t of times) {
+    if (t < min) min = t;
+    if (t > max) max = t;
+  }
+  return [min, max];
+}
+
 export function finalizeTraceLifecycle(
   traceId: string,
   entries: LogEntry[],
@@ -1277,8 +1349,7 @@ export function finalizeTraceLifecycle(
 
   const validTimes = entries.filter((e) => e.parsedTimeMs !== undefined).map((e) => e.parsedTimeMs!);
   if (validTimes.length > 0) {
-    const minT = Math.min(...validTimes);
-    const maxT = Math.max(...validTimes);
+    const [minT, maxT] = timeRange(validTimes);
     startTime = new Date(minT).toISOString();
     endTime = new Date(maxT).toISOString();
     durationMs = Math.max(0, maxT - minT);
@@ -1312,21 +1383,7 @@ export function finalizeTraceLifecycle(
   const errorEntries = entries.filter(
     (e) => e.level === 'ERROR' || e.level === 'FATAL' || e.message.includes('Exception')
   );
-  if (errorEntries.length > 0) {
-    let rootError = errorEntries.find((e) => e.rawLines && e.rawLines.length > 1);
-    if (!rootError) {
-      rootError = errorEntries.find((e) => e.message.includes('Exception')) || errorEntries[0];
-    }
-    for (const e of errorEntries) {
-      if (e.id === rootError.id) {
-        e.isRootCause = true;
-        e.isCascadingError = false;
-      } else {
-        e.isRootCause = false;
-        e.isCascadingError = true;
-      }
-    }
-  }
+  tagRootCauses(errorEntries, traceId.startsWith('UNTRACED'));
 
   // Detect N+1 patterns
   const n1Patterns = detectN1Patterns(traceId, entries, durationMs, n1Threshold);
@@ -1395,8 +1452,7 @@ function buildFileContributions(
     let lastTs: string | undefined;
 
     if (times.length > 0) {
-      const minT = Math.min(...times);
-      const maxT = Math.max(...times);
+      const [minT, maxT] = timeRange(times);
       firstTs = new Date(minT).toISOString();
       lastTs = new Date(maxT).toISOString();
       fileDuration = Math.max(0, maxT - minT);
@@ -1456,7 +1512,8 @@ export function detectN1Patterns(
   >();
 
   for (const e of entries) {
-    if (!e.normalizedSignature) continue;
+    // A response line is the other half of a call already counted
+    if (!e.normalizedSignature || e.normalizedSignature.startsWith('HTTP Response')) continue;
     const key = `${e.callType}::${e.normalizedSignature}`;
     let g = groups.get(key);
     if (!g) {
@@ -1480,7 +1537,19 @@ export function detectN1Patterns(
 
   const patterns: N1Pattern[] = [];
 
-  for (const [_, g] of groups.entries()) {
+  const candidates = Array.from(groups.values()).flatMap((g) =>
+    traceId.startsWith('UNTRACED')
+      ? splitIntoBursts(g.entries).map((burst) => ({
+          ...g,
+          sample: burst[0].message,
+          entries: burst,
+          lineNumbers: burst.map((e) => e.lineNumber),
+          loggedDurationSum: burst.reduce((sum, e) => sum + (e.durationMs ?? 0), 0),
+        }))
+      : [g]
+  );
+
+  for (const g of candidates) {
     const count = g.entries.length;
     if (count < threshold) continue;
 
@@ -1492,7 +1561,8 @@ export function detectN1Patterns(
     } else {
       const times = g.entries.filter((e) => e.parsedTimeMs !== undefined).map((e) => e.parsedTimeMs!);
       if (times.length >= 2) {
-        wastedDurationMs = Math.max(0, Math.max(...times) - Math.min(...times));
+        const [minT, maxT] = timeRange(times);
+        wastedDurationMs = maxT - minT;
       }
     }
 

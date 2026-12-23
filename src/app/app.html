@@ -45,64 +45,27 @@
         <!-- Empty Landing State (Calm MD3 / Better Stack Workspace) -->
         <div class="landing-container">
           <div class="landing-card">
-            <div class="monogram-card">
-              <mat-icon class="monogram-icon">insights</mat-icon>
-            </div>
-
-            <h1 class="landing-title">LogSlicer</h1>
+            <h1 class="landing-title">Find out why it broke</h1>
             <p class="landing-subtitle">
-              {{ i18n.t('appSubtitle') }}
+              Open your log files. LogSlicer lists every error, shows where it started and what happened just before.
             </p>
-
-            <ol class="landing-workflow" aria-label="How LogSlicer works">
-              <li>
-                <span class="step-num">1</span
-                ><span class="step-copy"><strong>Load</strong> — upload or paste logs</span>
-              </li>
-              <li>
-                <span class="step-num">2</span
-                ><span class="step-copy"
-                  ><strong>Browse</strong> — filter traces in the sidebar</span
-                >
-              </li>
-              <li>
-                <span class="step-num">3</span
-                ><span class="step-copy"><strong>Diagnose</strong> — inspect entries &amp; AI</span>
-              </li>
-            </ol>
-
-            <div class="landing-actions">
-              <button
-                mat-flat-button
-                color="primary"
-                type="button"
-                (click)="analyzer.openIngestionModal()"
-                class="upload-btn btn-tactile"
-              >
-                <mat-icon>upload_file</mat-icon>
-                <span>{{ i18n.t('uploadFiles') }}</span>
-              </button>
-              <p class="landing-upload-hint">
-                Drop log files, paste raw text, or import a
-                <span class="font-mono">.logslicer.json</span> snapshot.
-              </p>
-            </div>
-
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              (click)="analyzer.openIngestionModal()"
+              class="upload-btn btn-tactile"
+            >
+              <mat-icon>upload_file</mat-icon>
+              <span>Open logs</span>
+            </button>
             <p class="landing-privacy-note">
-              <mat-icon class="privacy-icon">shield</mat-icon>
-              <span>100% local in-browser parsing · Zero log data leaves your machine</span>
+              Logs are read in your browser. “Diagnose with AI” is the exception: it sends a redacted excerpt to the AI
+              provider set in Settings.
             </p>
           </div>
         </div>
       }
-    }
-
-    <!-- Premium Loader Overlay (shown during tab / view transitions) -->
-    @if (isViewTransitioning()) {
-      <app-view-loader
-        [label]="viewTransitionLabel()"
-        [closing]="isViewTransitionClosing()"
-      ></app-view-loader>
     }
   </div>
 
@@ -111,7 +74,9 @@
     <app-ingestion-modal></app-ingestion-modal>
   }
 
-  <app-critical-issues-strip></app-critical-issues-strip>
+  @if (analyzer.liveStreamActive()) {
+    <app-critical-issues-strip></app-critical-issues-strip>
+  }
 
   @if (radar.activeInspectorRecord()) {
     <app-critical-issue-modal></app-critical-issue-modal>

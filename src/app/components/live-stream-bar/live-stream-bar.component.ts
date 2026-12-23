@@ -26,6 +26,7 @@ import { I18nService } from '../../services/i18n.service';
   templateUrl: './live-stream-bar.component.html',
   styleUrl: './live-stream-bar.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.is-open]': 'expanded()' },
 })
 export class LiveStreamBarComponent {
   readonly live = inject(LiveLogStreamService);
